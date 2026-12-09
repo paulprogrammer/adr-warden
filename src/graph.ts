@@ -122,11 +122,12 @@ export class AdrKnowledgeGraph {
     this.incoming.clear();
     this.aliasMap.clear();
 
-    // First pass: Register all target catalog nodes (skip legacy documents)
-    for (const doc of documents) {
-      if (doc.filePath.includes('legacy')) {
-        continue;
-      }
+    // Legacy catalogs live in dedicated directories; match whole path segments so
+    // a target ADR such as "0007-legacy-api-retirement.md" is not dropped.
+    const targetDocs = documents.filter((doc) => !isLegacyPath(doc.filePath));
+
+    // First pass: Register all target catalog nodes
+    for (const doc of targetDocs) {
       const node: AdrNode = {
         id: doc.id,
         title: doc.metadata.title,
@@ -139,11 +140,8 @@ export class AdrKnowledgeGraph {
       this.addNode(node);
     }
 
-    // Second pass: Register explicit metadata relations and inline references
-    for (const doc of documents) {
-      if (doc.filePath.includes('legacy')) {
-        continue;
-      }
+    // Second pass: Register explicit metadata relations
+    for (const doc of targetDocs) {
       const sourceId = doc.id;
 
       // 1. Supersedes / Obsoletes
@@ -187,17 +185,20 @@ export class AdrKnowledgeGraph {
           this.addEdge(targetId, sourceId, 'DEPENDS_ON', true, 'Explicit reverse dependency requirement');
         }
       }
+    }
 
-      // 7. Inline references from content
-      if (doc.inlineReferences) {
-        for (const refId of doc.inlineReferences) {
-          const resolvedTarget = this.resolveId(refId);
-          if (resolvedTarget && resolvedTarget !== sourceId) {
-            // Only add citation if no stronger relation already exists
-            const existing = this.getOutgoingEdges(sourceId).find((e) => e.target === resolvedTarget);
-            if (!existing) {
-              this.addEdge(sourceId, resolvedTarget, 'REFERENCES', false, 'Extracted inline citation');
-            }
+    // Third pass: Inline citations. Runs after every explicit relation exists so the
+    // "stronger relation wins" check does not depend on document order (a reverse
+    // requiredBy/supersededBy declared by a later document would otherwise be missed).
+    for (const doc of targetDocs) {
+      if (!doc.inlineReferences) continue;
+      const sourceId = doc.id;
+      for (const refId of doc.inlineReferences) {
+        const resolvedTarget = this.resolveId(refId);
+        if (resolvedTarget && resolvedTarget !== sourceId) {
+          const existing = this.getOutgoingEdges(sourceId).find((e) => e.target === resolvedTarget);
+          if (!existing) {
+            this.addEdge(sourceId, resolvedTarget, 'REFERENCES', false, 'Extracted inline citation');
           }
         }
       }
@@ -440,13 +441,27 @@ export class AdrKnowledgeGraph {
     // 1. Dangling Reference Detection
     for (const [sourceId, edges] of this.outgoing.entries()) {
       for (const edge of edges) {
-        if (edge.explicit && !this.nodes.has(edge.target)) {
+        if (!edge.explicit) continue;
+
+        if (!this.nodes.has(edge.target)) {
           errors.push({
             severity: 'error',
             code: 'DANGLING_REFERENCE',
             message: `ADR-${sourceId} declares ${edge.type} reference to non-existent ADR "${edge.target}".`,
             nodeIds: [sourceId, edge.target],
             remediation: `Verify and update the reference in ADR-${sourceId} or create missing record ADR-${edge.target}.`,
+          });
+        } else if (!this.nodes.has(sourceId)) {
+          // Reverse declarations (supersededBy, requiredBy) store the edge as
+          // missing -> existing, so the existing ADR is the one that declared it.
+          const declarer = edge.target;
+          const inverse = INVERSE_RELATIONS[edge.type];
+          errors.push({
+            severity: 'error',
+            code: 'DANGLING_REFERENCE',
+            message: `ADR-${declarer} declares ${inverse} reference to non-existent ADR "${sourceId}".`,
+            nodeIds: [declarer, sourceId],
+            remediation: `Verify and update the reference in ADR-${declarer} or create missing record ADR-${sourceId}.`,
           });
         }
       }
@@ -462,7 +477,7 @@ export class AdrKnowledgeGraph {
       const outEdges = this.outgoing.get(id) || [];
       const inEdges = this.incoming.get(id) || [];
 
-      // Check if an accepted ADR extends a superseded or deprecated ADR
+      // Check if an accepted ADR extends or depends on a superseded or deprecated ADR
       if (node.status === 'accepted') {
         for (const edge of outEdges) {
           if (edge.type === 'EXTENDS' || edge.type === 'DEPENDS_ON') {
@@ -471,9 +486,9 @@ export class AdrKnowledgeGraph {
               warnings.push({
                 severity: 'warning',
                 code: 'STATUS_CONTRADICTION',
-                message: `Active ADR-${id} (${node.status}) extends ${targetNode.status} ADR-${edge.target}.`,
+                message: `Active ADR-${id} (${node.status}) ${edge.type === 'EXTENDS' ? 'extends' : 'depends on'} ${targetNode.status} ADR-${edge.target}.`,
                 nodeIds: [id, edge.target],
-                remediation: `Re-target ADR-${id} to extend the active successor of ADR-${edge.target}.`,
+                remediation: `Re-target ADR-${id} to ${edge.type === 'EXTENDS' ? 'extend' : 'depend on'} the active successor of ADR-${edge.target}.`,
               });
             }
           }
@@ -694,20 +709,29 @@ export class AdrKnowledgeGraph {
     }
   }
 
+  // Exact resolution only. A fuzzy suffix fallback used to map unknown IDs onto
+  // unrelated records (e.g. "0031" -> "0001" via the "1" alias), which hid typos
+  // from DANGLING_REFERENCE validation and corrupted lineage/impact results.
   public resolveId(raw: string): string | undefined {
-    const clean = raw.trim().toLowerCase();
-    if (this.nodes.has(clean)) return clean;
-    if (this.nodes.has(raw)) return raw;
-    if (this.aliasMap.has(clean)) return this.aliasMap.get(clean);
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (this.nodes.has(trimmed)) return trimmed;
 
-    // Try finding by suffix or partial match
-    for (const [alias, canonical] of this.aliasMap.entries()) {
-      if (alias.endsWith(clean) || clean.endsWith(alias)) {
-        return canonical;
-      }
-    }
+    const clean = trimmed.toLowerCase();
+    if (this.nodes.has(clean)) return clean;
+    const aliased = this.aliasMap.get(clean);
+    if (aliased) return aliased;
+
+    // Normalize spellings such as "ADR 007", "adr_7", "ADR:0007" to the numeric alias.
+    const numeric = clean.match(/^(?:adr[-_:\s]*)?0*(\d+)$/);
+    if (numeric) return this.aliasMap.get(numeric[1]);
+
     return undefined;
   }
+}
+
+function isLegacyPath(filePath: string): boolean {
+  return filePath.split(/[\\/]/).some((seg) => seg === 'legacy' || seg === 'legacy_adr');
 }
 
 function edgeTarget(edge: AdrEdge): string {

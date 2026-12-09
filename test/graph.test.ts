@@ -311,3 +311,213 @@ describe('AdrKnowledgeGraph Core and Decision Lineage Traversals', () => {
     expect(mermaid).not.toContain('<br/>* ');
   });
 });
+
+// Minimal AdrDocument builder for buildFromDocuments-driven tests.
+function makeDoc(
+  id: string,
+  metadata: Record<string, unknown> = {},
+  opts: { filePath?: string; inlineReferences?: string[] } = {}
+) {
+  return {
+    id,
+    filePath: opts.filePath ?? `/docs/adr/${id}.md`,
+    relativePath: `${id}.md`,
+    contentHash: `hash-${id}`,
+    mtime: 1000,
+    metadata: { id, title: `Record ${id}`, status: 'accepted', ...metadata },
+    sections: { context: '', decision: '' },
+    rawContent: '',
+    summaryText: '',
+    inlineReferences: opts.inlineReferences,
+  } as any;
+}
+
+describe('AdrKnowledgeGraph ID resolution', () => {
+  let graph: AdrKnowledgeGraph;
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+    graph.addNode({ id: '0001', title: 'One', status: 'accepted', filePath: '/a.md', catalog: 'target' });
+    graph.addNode({ id: '0007', title: 'Seven', status: 'accepted', filePath: '/b.md', catalog: 'target' });
+  });
+
+  it.each(['0007', '7', 'ADR-7', 'adr-0007', 'ADR-0007', 'ADR 007', 'adr_7', 'ADR:0007', '  ADR-0007  '])(
+    'resolves canonical spelling %j to 0007',
+    (input) => {
+      expect(graph.resolveId(input)).toBe('0007');
+    }
+  );
+
+  it.each(['0031', '0011', '9991', '17', 'ADR-21', 'foo', '', '   '])(
+    'does not fuzzy-match unknown ID %j onto an existing record',
+    (input) => {
+      expect(graph.resolveId(input)).toBeUndefined();
+    }
+  );
+
+  it('reports a typo in dependsOn as dangling instead of linking the wrong ADR', () => {
+    graph.buildFromDocuments([makeDoc('0001'), makeDoc('0002', { dependsOn: ['0031'] })]);
+
+    expect(graph.getOutgoingEdges('0002', 'DEPENDS_ON').map((e) => e.target)).toEqual(['0031']);
+    const report = graph.validate();
+    const dangling = report.errors.filter((e) => e.code === 'DANGLING_REFERENCE');
+    expect(dangling).toHaveLength(1);
+    expect(dangling[0].nodeIds).toEqual(['0002', '0031']);
+  });
+
+  it('links an alias spelling in dependsOn to the canonical record', () => {
+    graph.buildFromDocuments([makeDoc('0001'), makeDoc('0002', { dependsOn: ['ADR-1'] })]);
+
+    expect(graph.getOutgoingEdges('0002', 'DEPENDS_ON').map((e) => e.target)).toEqual(['0001']);
+    expect(graph.validate().valid).toBe(true);
+  });
+});
+
+describe('AdrKnowledgeGraph dangling reverse declarations', () => {
+  let graph: AdrKnowledgeGraph;
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+  });
+
+  it('flags supersededBy pointing at a non-existent ADR', () => {
+    graph.buildFromDocuments([makeDoc('0001', { supersededBy: ['ADR-XYZ'] })]);
+
+    const report = graph.validate();
+    expect(report.valid).toBe(false);
+    const dangling = report.errors.find((e) => e.code === 'DANGLING_REFERENCE');
+    expect(dangling?.message).toBe('ADR-0001 declares OBSOLETED_BY reference to non-existent ADR "ADR-XYZ".');
+    expect(dangling?.nodeIds).toEqual(['0001', 'ADR-XYZ']);
+    expect(dangling?.remediation).toContain('update the reference in ADR-0001');
+  });
+
+  it('flags requiredBy pointing at a non-existent ADR', () => {
+    graph.buildFromDocuments([makeDoc('0001', { requiredBy: ['0099'] })]);
+
+    const report = graph.validate();
+    expect(report.valid).toBe(false);
+    const dangling = report.errors.find((e) => e.code === 'DANGLING_REFERENCE');
+    expect(dangling?.message).toBe('ADR-0001 declares REQUIRED_BY reference to non-existent ADR "0099".');
+    expect(dangling?.nodeIds).toEqual(['0001', '0099']);
+  });
+
+  it('accepts supersededBy and requiredBy that point at existing ADRs', () => {
+    graph.buildFromDocuments([
+      makeDoc('0001', { status: 'superseded', supersededBy: ['0002'] }),
+      makeDoc('0002', { requiredBy: ['0003'] }),
+      makeDoc('0003'),
+    ]);
+
+    const report = graph.validate();
+    expect(report.errors.filter((e) => e.code === 'DANGLING_REFERENCE')).toEqual([]);
+    expect(report.valid).toBe(true);
+  });
+
+  it('reports exactly one error per dangling forward reference', () => {
+    graph.buildFromDocuments([makeDoc('0001', { extends: ['0404'] })]);
+
+    const dangling = graph.validate().errors.filter((e) => e.code === 'DANGLING_REFERENCE');
+    expect(dangling).toHaveLength(1);
+    expect(dangling[0].message).toBe('ADR-0001 declares EXTENDS reference to non-existent ADR "0404".');
+  });
+});
+
+describe('AdrKnowledgeGraph legacy catalog filtering', () => {
+  let graph: AdrKnowledgeGraph;
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+  });
+
+  it('keeps target ADRs whose filename merely contains "legacy"', () => {
+    graph.buildFromDocuments([
+      makeDoc('0007', {}, { filePath: '/docs/adr/0007-legacy-api-retirement.md' }),
+      makeDoc('0008', { extends: ['0007'] }, { filePath: '/docs/adr/legacy-notes/0008.md' }),
+    ]);
+
+    expect(graph.getNode('0007')).toBeDefined();
+    expect(graph.getNode('0008')).toBeDefined();
+    expect(graph.validate().valid).toBe(true);
+  });
+
+  it.each(['/repo/docs/legacy/0001.md', '/repo/legacy_adr/0001.md', 'C:\\repo\\legacy\\0001.md'])(
+    'excludes documents under a legacy catalog directory: %s',
+    (filePath) => {
+      graph.buildFromDocuments([makeDoc('0001', {}, { filePath }), makeDoc('0002')]);
+
+      expect(graph.getNode('0001')).toBeUndefined();
+      expect(graph.getNodeCount()).toBe(1);
+    }
+  );
+});
+
+describe('AdrKnowledgeGraph inline citation ordering', () => {
+  let graph: AdrKnowledgeGraph;
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+  });
+
+  const citingDoc = () => makeDoc('0001', {}, { inlineReferences: ['ADR-0002'] });
+  const requiringDoc = () => makeDoc('0002', { requiredBy: ['0001'] });
+
+  it.each([
+    ['citing document first', () => [citingDoc(), requiringDoc()]],
+    ['requiring document first', () => [requiringDoc(), citingDoc()]],
+  ])('suppresses a citation when an explicit relation exists (%s)', (_label, docs) => {
+    graph.buildFromDocuments(docs());
+
+    expect(graph.getOutgoingEdges('0001', 'DEPENDS_ON').map((e) => e.target)).toEqual(['0002']);
+    expect(graph.getOutgoingEdges('0001', 'REFERENCES')).toEqual([]);
+  });
+
+  it('adds a citation when no explicit relation exists', () => {
+    graph.buildFromDocuments([citingDoc(), makeDoc('0002')]);
+
+    const refs = graph.getOutgoingEdges('0001', 'REFERENCES');
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toMatchObject({ target: '0002', explicit: false });
+  });
+
+  it('ignores self-citations and citations to unknown ADRs', () => {
+    graph.buildFromDocuments([makeDoc('0001', {}, { inlineReferences: ['ADR-0001', 'ADR-0042'] })]);
+
+    expect(graph.getOutgoingEdges('0001')).toEqual([]);
+    expect(graph.validate().errors).toEqual([]);
+  });
+});
+
+describe('AdrKnowledgeGraph stale prerequisite warnings', () => {
+  let graph: AdrKnowledgeGraph;
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+    graph.addNode({ id: '0001', title: 'Active', status: 'accepted', filePath: '/a.md', catalog: 'target' });
+    graph.addNode({ id: '0002', title: 'Retired', status: 'deprecated', filePath: '/b.md', catalog: 'target' });
+    graph.addNode({ id: '0003', title: 'Replaced', status: 'superseded', filePath: '/c.md', catalog: 'target' });
+    graph.addNode({ id: '0004', title: 'Current', status: 'accepted', filePath: '/d.md', catalog: 'target' });
+  });
+
+  it('names DEPENDS_ON relations as "depends on"', () => {
+    graph.addEdge('0001', '0002', 'DEPENDS_ON');
+
+    const warn = graph.validate().warnings.find((w) => w.code === 'STATUS_CONTRADICTION');
+    expect(warn?.message).toBe('Active ADR-0001 (accepted) depends on deprecated ADR-0002.');
+    expect(warn?.remediation).toBe('Re-target ADR-0001 to depend on the active successor of ADR-0002.');
+  });
+
+  it('names EXTENDS relations as "extends"', () => {
+    graph.addEdge('0001', '0003', 'EXTENDS');
+
+    const warn = graph.validate().warnings.find((w) => w.code === 'STATUS_CONTRADICTION');
+    expect(warn?.message).toBe('Active ADR-0001 (accepted) extends superseded ADR-0003.');
+    expect(warn?.remediation).toBe('Re-target ADR-0001 to extend the active successor of ADR-0003.');
+  });
+
+  it('does not warn when the prerequisite is still accepted', () => {
+    graph.addEdge('0001', '0004', 'DEPENDS_ON');
+    graph.addEdge('0001', '0004', 'EXTENDS');
+
+    expect(graph.validate().warnings.filter((w) => w.code === 'STATUS_CONTRADICTION')).toEqual([]);
+  });
+});
