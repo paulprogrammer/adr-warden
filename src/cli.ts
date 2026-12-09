@@ -57,7 +57,7 @@ async function main() {
       const rawArgs = isSub ? args.slice(2) : args.slice(1);
 
       if (isSub && subAction !== 'install' && subAction !== 'list') {
-        process.stderr.write('Usage: warden skills install [options] or warden install-skills [options]\\n');
+        process.stderr.write('Usage: warden skills install [options] or warden install-skills [options]\n');
         process.exit(1);
       }
 
@@ -76,7 +76,7 @@ async function main() {
       });
 
       const version = getWardenVersion();
-      process.stdout.write(`ADR Warden v${version}: Installing version-aligned agent skills...\\n\\n`);
+      process.stdout.write(`ADR Warden v${version}: Installing version-aligned agent skills...\n\n`);
 
       try {
         const result = await SkillsInstaller.install({
@@ -87,18 +87,18 @@ async function main() {
           includeGemini: values.gemini,
           force: values.force ?? true,
           localFallback: values.local ?? true,
-          onProgress: (msg) => process.stdout.write(`  ${msg}\\n`),
+          onProgress: (msg) => process.stdout.write(`  ${msg}\n`),
         });
 
-        process.stdout.write(`\\n✅ Successfully installed ${result.installedSkills.length} skills to ${result.targetDir}\\n`);
-        process.stdout.write(`   Source: ${result.downloadedFromGitHub ? `GitHub (${result.sourceRef})` : result.sourceRef}\\n`);
-        process.stdout.write(`   Skills: ${result.installedSkills.join(', ')}\\n`);
-        process.stdout.write(`   Files written: ${result.filesWritten.length}\\n`);
+        process.stdout.write(`\n✅ Successfully installed ${result.installedSkills.length} skills to ${result.targetDir}\n`);
+        process.stdout.write(`   Source: ${result.downloadedFromGitHub ? `GitHub (${result.sourceRef})` : result.sourceRef}\n`);
+        process.stdout.write(`   Skills: ${result.installedSkills.join(', ')}\n`);
+        process.stdout.write(`   Files written: ${result.filesWritten.length}\n`);
         if (result.skippedFiles.length > 0) {
-          process.stdout.write(`   Files skipped (already exist): ${result.skippedFiles.length}\\n`);
+          process.stdout.write(`   Files skipped (already exist): ${result.skippedFiles.length}\n`);
         }
       } catch (err) {
-        process.stderr.write(`\\n❌ Error installing skills: ${(err as Error).message}\\n`);
+        process.stderr.write(`\n❌ Error installing skills: ${(err as Error).message}\n`);
         process.exit(1);
       }
       break;
@@ -131,22 +131,22 @@ async function main() {
         explicitConfig.remote?.indexUrl;
 
       if (indexTarget) {
-        process.stdout.write(`Synchronizing ADR index from ${indexTarget}...\\n`);
+        process.stdout.write(`Synchronizing ADR index from ${indexTarget}...\n`);
         const res = await engine.loadRemoteIndex(indexTarget, {
           token: explicitConfig.remote?.token,
         });
         process.stdout.write(
-          `Index loaded: ${res.count} records (${res.fromCache ? 'from cache' : 'freshly downloaded'}).\\n\\n`
+          `Index loaded: ${res.count} records (${res.fromCache ? 'from cache' : 'freshly downloaded'}).\n\n`
         );
       } else if (engine.getVectorStore().getDocumentCount() === 0) {
         // Auto-index if local ADR directories exist
         const defaultDirs = discoverDefaultAdrDirs(explicitConfig.adrDirs);
         if (defaultDirs.length > 0) {
-          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\\n`);
+          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\n`);
           await engine.indexDirectories(defaultDirs);
         } else {
           process.stderr.write(
-            'Error: No ADR index available. Specify --index <url-or-path> or configure .wardenrc.json with remote/indexUrl.\\n'
+            'Error: No ADR index available. Specify --index <url-or-path> or configure .wardenrc.json with remote/indexUrl.\n'
           );
           process.exit(1);
         }
@@ -163,79 +163,79 @@ async function main() {
       );
 
       if (values.json) {
-        process.stdout.write(JSON.stringify(report, null, 2) + '\\n');
+        process.stdout.write(JSON.stringify(report, null, 2) + '\n');
         return;
       }
 
-      process.stdout.write('=======================================================\\n');
-      process.stdout.write('🔍 ARCHITECTURAL DECISION ALIGNMENT REPORT\\n');
-      process.stdout.write('=======================================================\\n\\n');
+      process.stdout.write('=======================================================\n');
+      process.stdout.write('🔍 ARCHITECTURAL DECISION ALIGNMENT REPORT\n');
+      process.stdout.write('=======================================================\n\n');
 
       process.stdout.write(`Target Changeset: ${report.targetChangeset.filesCount} files changed`);
       if (report.targetChangeset.dependenciesCount > 0) {
         process.stdout.write(`, ${report.targetChangeset.dependenciesCount} dependencies touched`);
       }
-      process.stdout.write('\\n');
-      process.stdout.write(`Summary: ${report.summary}\\n\\n`);
+      process.stdout.write('\n');
+      process.stdout.write(`Summary: ${report.summary}\n\n`);
 
       if (report.bindingStandards.length > 0) {
-        process.stdout.write('-------------------------------------------------------\\n');
-        process.stdout.write(`🔴 BINDING ARCHITECTURAL STANDARDS (${report.bindingStandards.length})\\n`);
-        process.stdout.write('-------------------------------------------------------\\n\\n');
+        process.stdout.write('-------------------------------------------------------\n');
+        process.stdout.write(`🔴 BINDING ARCHITECTURAL STANDARDS (${report.bindingStandards.length})\n`);
+        process.stdout.write('-------------------------------------------------------\n\n');
 
         for (const m of report.bindingStandards) {
-          process.stdout.write(`[ADR-${m.adrId}] ${m.title} (Status: ${m.status.toUpperCase()})\\n`);
-          process.stdout.write(`  • Relevance: ${(m.score * 100).toFixed(1)}%\\n`);
+          process.stdout.write(`[ADR-${m.adrId}] ${m.title} (Status: ${m.status.toUpperCase()})\n`);
+          process.stdout.write(`  • Relevance: ${(m.score * 100).toFixed(1)}%\n`);
           if (m.webUrl) {
-            process.stdout.write(`  • Web Link: ${m.webUrl}\\n`);
+            process.stdout.write(`  • Web Link: ${m.webUrl}\n`);
           }
           if (m.matchedFiles.length > 0) {
-            process.stdout.write(`  • Governs Files: ${m.matchedFiles.join(', ')}\\n`);
+            process.stdout.write(`  • Governs Files: ${m.matchedFiles.join(', ')}\n`);
           }
           if (m.matchedKeywords.length > 0) {
-            process.stdout.write(`  • Topics: ${m.matchedKeywords.join(', ')}\\n`);
+            process.stdout.write(`  • Topics: ${m.matchedKeywords.join(', ')}\n`);
           }
-          process.stdout.write(`  • Mandatory Decision:\\n    "${m.decision.slice(0, 200).replace(/\\n/g, ' ')}..."\\n`);
+          process.stdout.write(`  • Mandatory Decision:\n    "${m.decision.slice(0, 200).replace(/\n/g, ' ')}..."\n`);
           for (const obs of m.observations) {
-            process.stdout.write(`  ⚠️  ${obs}\\n`);
+            process.stdout.write(`  ⚠️  ${obs}\n`);
           }
-          process.stdout.write('\\n');
+          process.stdout.write('\n');
         }
       }
 
       if (report.inFlightProposals.length > 0) {
-        process.stdout.write('-------------------------------------------------------\\n');
-        process.stdout.write(`🟡 IN-FLIGHT PROPOSALS (Heads-Up Advisory) (${report.inFlightProposals.length})\\n`);
-        process.stdout.write('-------------------------------------------------------\\n\\n');
+        process.stdout.write('-------------------------------------------------------\n');
+        process.stdout.write(`🟡 IN-FLIGHT PROPOSALS (Heads-Up Advisory) (${report.inFlightProposals.length})\n`);
+        process.stdout.write('-------------------------------------------------------\n\n');
 
         for (const m of report.inFlightProposals) {
-          process.stdout.write(`[ADR-${m.adrId}] (PROPOSED) ${m.title}\\n`);
-          process.stdout.write(`  • Relevance: ${(m.score * 100).toFixed(1)}%\\n`);
+          process.stdout.write(`[ADR-${m.adrId}] (PROPOSED) ${m.title}\n`);
+          process.stdout.write(`  • Relevance: ${(m.score * 100).toFixed(1)}%\n`);
           if (m.webUrl) {
-            process.stdout.write(`  • Web Link: ${m.webUrl}\\n`);
+            process.stdout.write(`  • Web Link: ${m.webUrl}\n`);
           }
           if (m.matchedFiles.length > 0) {
-            process.stdout.write(`  • Intersects Files: ${m.matchedFiles.join(', ')}\\n`);
+            process.stdout.write(`  • Intersects Files: ${m.matchedFiles.join(', ')}\n`);
           }
-          process.stdout.write(`  • Proposed Direction:\\n    "${m.decision.slice(0, 200).replace(/\\n/g, ' ')}..."\\n`);
+          process.stdout.write(`  • Proposed Direction:\n    "${m.decision.slice(0, 200).replace(/\n/g, ' ')}..."\n`);
           for (const obs of m.observations) {
-            process.stdout.write(`  💡 ${obs}\\n`);
+            process.stdout.write(`  💡 ${obs}\n`);
           }
-          process.stdout.write('\\n');
+          process.stdout.write('\n');
         }
       }
 
       if (report.historicalMatches.length > 0) {
-        process.stdout.write('-------------------------------------------------------\\n');
-        process.stdout.write(`📜 HISTORICAL RECORDS (${report.historicalMatches.length})\\n`);
-        process.stdout.write('-------------------------------------------------------\\n\\n');
+        process.stdout.write('-------------------------------------------------------\n');
+        process.stdout.write(`📜 HISTORICAL RECORDS (${report.historicalMatches.length})\n`);
+        process.stdout.write('-------------------------------------------------------\n\n');
 
         for (const m of report.historicalMatches) {
-          process.stdout.write(`[ADR-${m.adrId}] ${m.title} [Status: ${m.status.toUpperCase()}]\\n`);
+          process.stdout.write(`[ADR-${m.adrId}] ${m.title} [Status: ${m.status.toUpperCase()}]\n`);
           for (const obs of m.observations) {
-            process.stdout.write(`  ℹ️  ${obs}\\n`);
+            process.stdout.write(`  ℹ️  ${obs}\n`);
           }
-          process.stdout.write('\\n');
+          process.stdout.write('\n');
         }
       }
 
@@ -243,11 +243,11 @@ async function main() {
         report.bindingStandards.length === 0 &&
         report.inFlightProposals.length === 0
       ) {
-        process.stdout.write('✅ All clear! No binding architectural conflicts or pending proposals detected.\\n\\n');
+        process.stdout.write('✅ All clear! No binding architectural conflicts or pending proposals detected.\n\n');
       }
 
       if (values['fail-on-noncompliance'] && report.bindingStandards.length > 0) {
-        process.stderr.write('Failure: Changeset intersects with binding architectural standards.\\n');
+        process.stderr.write('Failure: Changeset intersects with binding architectural standards.\n');
         process.exit(1);
       }
       break;
@@ -259,15 +259,15 @@ async function main() {
 
       if (targetDirs.length === 0) {
         process.stderr.write(
-          'Error: No ADR directories specified or discovered. Specify directories: warden index <dir1> <dir2>\\n'
+          'Error: No ADR directories specified or discovered. Specify directories: warden index <dir1> <dir2>\n'
         );
         process.exit(1);
       }
 
-      process.stdout.write(`Indexing ADRs from: ${targetDirs.join(', ')}...\\n`);
+      process.stdout.write(`Indexing ADRs from: ${targetDirs.join(', ')}...\n`);
       const stats = await engine.indexDirectories(targetDirs);
       process.stdout.write(
-        `Indexing complete in ${stats.durationMs}ms: ${stats.totalFiles} files scanned, ${stats.indexedFiles} newly indexed/updated, ${stats.cachedFiles} cached, ${stats.totalChunks} chunks.\\n`
+        `Indexing complete in ${stats.durationMs}ms: ${stats.totalFiles} files scanned, ${stats.indexedFiles} newly indexed/updated, ${stats.cachedFiles} cached, ${stats.totalChunks} chunks.\n`
       );
       break;
     }
@@ -285,7 +285,7 @@ async function main() {
 
       const query = positionals.join(' ').trim();
       if (!query) {
-        process.stderr.write('Error: Search query required: warden search "query" [--mode hybrid|dense|sparse]\\n');
+        process.stderr.write('Error: Search query required: warden search "query" [--mode hybrid|dense|sparse]\n');
         process.exit(1);
       }
 
@@ -293,7 +293,7 @@ async function main() {
       if (engine.getVectorStore().getDocumentCount() === 0) {
         const defaultDirs = discoverDefaultAdrDirs(wardenConfig.adrDirs);
         if (defaultDirs.length > 0) {
-          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\\n`);
+          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\n`);
           await engine.indexDirectories(defaultDirs);
         }
       }
@@ -304,27 +304,27 @@ async function main() {
 
       const results = await engine.search(query, { topK, threshold, mode });
       if (results.length === 0) {
-        process.stdout.write(`No ADRs matched "${query}".\\n`);
+        process.stdout.write(`No ADRs matched "${query}".\n`);
         return;
       }
 
-      process.stdout.write(`\\nTop matches for "${query}" (mode: ${mode}):\\n\\n`);
+      process.stdout.write(`\nTop matches for "${query}" (mode: ${mode}):\n\n`);
       for (let i = 0; i < results.length; i++) {
         const r = results[i];
         process.stdout.write(
-          `${i + 1}. [ADR-${r.id}] ${r.title} (Match: ${(r.score * 100).toFixed(1)}%, Status: ${r.status})\\n`
+          `${i + 1}. [ADR-${r.id}] ${r.title} (Match: ${(r.score * 100).toFixed(1)}%, Status: ${r.status})\n`
         );
         if (r.denseScore !== undefined || r.sparseScore !== undefined) {
           const denseStr = r.denseScore !== undefined ? `${(r.denseScore * 100).toFixed(1)}%` : 'N/A';
           const sparseStr = r.sparseScore !== undefined ? r.sparseScore.toFixed(2) : 'N/A';
-          process.stdout.write(`   Attribution: Dense ${denseStr}, BM25 ${sparseStr}\\n`);
+          process.stdout.write(`   Attribution: Dense ${denseStr}, BM25 ${sparseStr}\n`);
         }
         if (r.matchedTerms && r.matchedTerms.length > 0) {
-          process.stdout.write(`   Matched Keywords: ${r.matchedTerms.join(', ')}\\n`);
+          process.stdout.write(`   Matched Keywords: ${r.matchedTerms.join(', ')}\n`);
         }
-        process.stdout.write(`   File: ${r.filePath}\\n`);
-        process.stdout.write(`   Section: ${r.matchedSection}\\n`);
-        process.stdout.write(`   Snippet: ${r.excerpt.slice(0, 160).replace(/\\n/g, ' ')}...\\n\\n`);
+        process.stdout.write(`   File: ${r.filePath}\n`);
+        process.stdout.write(`   Section: ${r.matchedSection}\n`);
+        process.stdout.write(`   Snippet: ${r.excerpt.slice(0, 160).replace(/\n/g, ' ')}...\n\n`);
       }
       break;
     }
@@ -348,7 +348,7 @@ async function main() {
       if (values.file) {
         const filePath = resolve(values.file);
         if (!existsSync(filePath)) {
-          process.stderr.write(`Error: File not found: ${filePath}\\n`);
+          process.stderr.write(`Error: File not found: ${filePath}\n`);
           process.exit(1);
         }
         const parsed = parseAdrMarkdown(filePath);
@@ -359,7 +359,7 @@ async function main() {
 
       if (!draftTitle && !draftContext && !draftDecision) {
         process.stderr.write(
-          'Error: Provide --file <path> or --title, --context, and --decision flags.\\n'
+          'Error: Provide --file <path> or --title, --context, and --decision flags.\n'
         );
         process.exit(1);
       }
@@ -368,41 +368,41 @@ async function main() {
       if (engine.getVectorStore().getDocumentCount() === 0) {
         const defaultDirs = discoverDefaultAdrDirs(wardenConfig.adrDirs);
         if (defaultDirs.length > 0) {
-          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\\n`);
+          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\n`);
           await engine.indexDirectories(defaultDirs);
         }
       }
 
-      process.stdout.write(`Evaluating overlap for "${draftTitle}"...\\n\\n`);
+      process.stdout.write(`Evaluating overlap for "${draftTitle}"...\n\n`);
       const analysis = await engine.checkOverlap({
         title: draftTitle,
         context: draftContext,
         decision: draftDecision,
       });
 
-      process.stdout.write(`VERDICT: ${analysis.verdict} (Confidence: ${Math.round(analysis.confidence * 100)}%)\\n`);
-      process.stdout.write(`SUMMARY: ${analysis.summary}\\n\\n`);
+      process.stdout.write(`VERDICT: ${analysis.verdict} (Confidence: ${Math.round(analysis.confidence * 100)}%)\n`);
+      process.stdout.write(`SUMMARY: ${analysis.summary}\n\n`);
 
-      process.stdout.write('ACTIONABLE GUIDANCE:\\n');
+      process.stdout.write('ACTIONABLE GUIDANCE:\n');
       for (const item of analysis.actionableGuidance) {
-        process.stdout.write(`  - ${item}\\n`);
+        process.stdout.write(`  - ${item}\n`);
       }
-      process.stdout.write('\\n');
+      process.stdout.write('\n');
 
       if (analysis.topMatches.length > 0) {
-        process.stdout.write('TOP MATCHES:\\n');
+        process.stdout.write('TOP MATCHES:\n');
         for (const m of analysis.topMatches) {
           process.stdout.write(
-            `  * ADR-${m.adrId}: ${m.title} [${m.verdict}] (Overall: ${Math.round(m.overallSimilarity * 100)}%, Context: ${Math.round(m.contextSimilarity * 100)}%, Decision: ${Math.round(m.decisionSimilarity * 100)}%)\\n`
+            `  * ADR-${m.adrId}: ${m.title} [${m.verdict}] (Overall: ${Math.round(m.overallSimilarity * 100)}%, Context: ${Math.round(m.contextSimilarity * 100)}%, Decision: ${Math.round(m.decisionSimilarity * 100)}%)\n`
           );
           if (m.sharedEntities && m.sharedEntities.length > 0) {
-            process.stdout.write(`    Shared Entities: ${m.sharedEntities.join(', ')}\\n`);
+            process.stdout.write(`    Shared Entities: ${m.sharedEntities.join(', ')}\n`);
           }
           if (m.matchedTerms && m.matchedTerms.length > 0) {
-            process.stdout.write(`    Key Terms: ${m.matchedTerms.join(', ')}\\n`);
+            process.stdout.write(`    Key Terms: ${m.matchedTerms.join(', ')}\n`);
           }
-          process.stdout.write(`    Path: ${m.filePath}\\n`);
-          process.stdout.write(`    Advice: ${m.recommendation}\\n`);
+          process.stdout.write(`    Path: ${m.filePath}\n`);
+          process.stdout.write(`    Advice: ${m.recommendation}\n`);
         }
       }
       break;
@@ -417,10 +417,10 @@ async function main() {
         }
       }
       const refreshed = engine.listAdrs();
-      process.stdout.write(`\\nIndexed ADR Catalog (${refreshed.length} records):\\n\\n`);
+      process.stdout.write(`\nIndexed ADR Catalog (${refreshed.length} records):\n\n`);
       for (const d of refreshed) {
-        process.stdout.write(`- ADR-${d.id}: ${d.metadata.title} [${d.metadata.status}] (${d.metadata.date || 'no date'})\\n`);
-        process.stdout.write(`  Path: ${d.filePath}\\n`);
+        process.stdout.write(`- ADR-${d.id}: ${d.metadata.title} [${d.metadata.status}] (${d.metadata.date || 'no date'})\n`);
+        process.stdout.write(`  Path: ${d.filePath}\n`);
       }
       break;
     }
@@ -428,19 +428,19 @@ async function main() {
     case 'get': {
       const id = args[1];
       if (!id) {
-        process.stderr.write('Error: ADR ID required: warden get <id>\\n');
+        process.stderr.write('Error: ADR ID required: warden get <id>\n');
         process.exit(1);
       }
       const doc = engine.getAdr(id);
       if (!doc) {
-        process.stderr.write(`Error: ADR "${id}" not found.\\n`);
+        process.stderr.write(`Error: ADR "${id}" not found.\n`);
         process.exit(1);
       }
-      process.stdout.write(`\\nADR-${doc.id}: ${doc.metadata.title}\\n`);
-      process.stdout.write(`Status: ${doc.metadata.status}\\n`);
-      process.stdout.write(`Path: ${doc.filePath}\\n\\n`);
-      process.stdout.write(`--- Context ---\\n${doc.sections.context}\\n\\n`);
-      process.stdout.write(`--- Decision ---\\n${doc.sections.decision}\\n`);
+      process.stdout.write(`\nADR-${doc.id}: ${doc.metadata.title}\n`);
+      process.stdout.write(`Status: ${doc.metadata.status}\n`);
+      process.stdout.write(`Path: ${doc.filePath}\n\n`);
+      process.stdout.write(`--- Context ---\n${doc.sections.context}\n\n`);
+      process.stdout.write(`--- Decision ---\n${doc.sections.decision}\n`);
       break;
     }
 
@@ -458,86 +458,86 @@ async function main() {
 
       if (sub === 'lineage') {
         if (!targetId) {
-          process.stderr.write('Error: ADR ID required: warden graph lineage <id>\\n');
+          process.stderr.write('Error: ADR ID required: warden graph lineage <id>\n');
           process.exit(1);
         }
         const report = engine.getLineage(targetId);
-        process.stdout.write(`\\nLineage Report for ADR-${report.targetId}:\\n`);
-        process.stdout.write(`Active Canonical Standard: ADR-${report.activeStandardId} (${report.isActive ? 'Active' : 'Superseded'})\\n`);
-        process.stdout.write(`Summary: ${report.summary}\\n\\n`);
+        process.stdout.write(`\nLineage Report for ADR-${report.targetId}:\n`);
+        process.stdout.write(`Active Canonical Standard: ADR-${report.activeStandardId} (${report.isActive ? 'Active' : 'Superseded'})\n`);
+        process.stdout.write(`Summary: ${report.summary}\n\n`);
         if (report.ancestors.length > 0) {
-          process.stdout.write(`Predecessors Obsoleted: ${report.ancestors.map((a) => `ADR-${a}`).join(', ')}\\n`);
+          process.stdout.write(`Predecessors Obsoleted: ${report.ancestors.map((a) => `ADR-${a}`).join(', ')}\n`);
         }
         if (report.successors.length > 0) {
-          process.stdout.write(`Successor Chain: ${report.successors.map((s) => `ADR-${s}`).join(' -> ')}\\n`);
+          process.stdout.write(`Successor Chain: ${report.successors.map((s) => `ADR-${s}`).join(' -> ')}\n`);
         }
       } else if (sub === 'impact') {
         if (!targetId) {
-          process.stderr.write('Error: ADR ID required: warden graph impact <id>\\n');
+          process.stderr.write('Error: ADR ID required: warden graph impact <id>\n');
           process.exit(1);
         }
         const impact = engine.getImpact(targetId);
-        process.stdout.write(`\\nArchitectural Impact Analysis: ADR-${impact.targetId} (\"${impact.targetTitle}\")\\n`);
-        process.stdout.write(`Blast Radius Score: ${impact.blastRadiusScore.toFixed(1)}\\n\\n`);
-        process.stdout.write('Advisories:\\n');
+        process.stdout.write(`\nArchitectural Impact Analysis: ADR-${impact.targetId} (\"${impact.targetTitle}\")\n`);
+        process.stdout.write(`Blast Radius Score: ${impact.blastRadiusScore.toFixed(1)}\n\n`);
+        process.stdout.write('Advisories:\n');
         for (const adv of impact.advisory) {
-          process.stdout.write(`  - ${adv}\\n`);
+          process.stdout.write(`  - ${adv}\n`);
         }
         if (impact.directDependents.length > 0) {
-          process.stdout.write('\\nDirect Dependents:\\n');
+          process.stdout.write('\nDirect Dependents:\n');
           for (const d of impact.directDependents) {
-            process.stdout.write(`  * ADR-${d.id}: ${d.title} (${d.relation})\\n`);
+            process.stdout.write(`  * ADR-${d.id}: ${d.title} (${d.relation})\n`);
           }
         }
         if (impact.extensions.length > 0) {
-          process.stdout.write('\\nExtensions & Amendments:\\n');
+          process.stdout.write('\nExtensions & Amendments:\n');
           for (const e of impact.extensions) {
-            process.stdout.write(`  * ADR-${e.id}: ${e.title} (${e.relation})\\n`);
+            process.stdout.write(`  * ADR-${e.id}: ${e.title} (${e.relation})\n`);
           }
         }
         if (impact.transitiveDependents.length > 0) {
-          process.stdout.write('\\nTransitive Dependents:\\n');
+          process.stdout.write('\nTransitive Dependents:\n');
           for (const t of impact.transitiveDependents) {
-            process.stdout.write(`  * ADR-${t.id}: ${t.title} (Depth: ${t.depth})\\n`);
+            process.stdout.write(`  * ADR-${t.id}: ${t.title} (Depth: ${t.depth})\n`);
           }
         }
         if (impact.citations.length > 0) {
-          process.stdout.write('\\nCitations & Informational References:\\n');
+          process.stdout.write('\nCitations & Informational References:\n');
           for (const c of impact.citations) {
-            process.stdout.write(`  * ADR-${c.id}: ${c.title}\\n`);
+            process.stdout.write(`  * ADR-${c.id}: ${c.title}\n`);
           }
         }
       } else if (sub === 'deps') {
         if (!targetId) {
-          process.stderr.write('Error: ADR ID required: warden graph deps <id>\\n');
+          process.stderr.write('Error: ADR ID required: warden graph deps <id>\n');
           process.exit(1);
         }
         const deps = engine.getDependencies(targetId);
-        process.stdout.write(`\\nUpstream Dependencies for ADR-${deps.targetId}:\\n`);
+        process.stdout.write(`\nUpstream Dependencies for ADR-${deps.targetId}:\n`);
         if (deps.hasDeprecatedPrerequisite) {
-          process.stdout.write('WARNING: Depends on deprecated or superseded prerequisites!\\n');
+          process.stdout.write('WARNING: Depends on deprecated or superseded prerequisites!\n');
         }
         if (deps.dependencies.length === 0) {
-          process.stdout.write('No upstream prerequisites. Foundational decision.\\n');
+          process.stdout.write('No upstream prerequisites. Foundational decision.\n');
         } else {
           for (const d of deps.dependencies) {
-            process.stdout.write(`  - ADR-${d.id}: ${d.title} [Status: ${d.status}, Relation: ${d.relation}, Depth: ${d.depth}]\\n`);
+            process.stdout.write(`  - ADR-${d.id}: ${d.title} [Status: ${d.status}, Relation: ${d.relation}, Depth: ${d.depth}]\n`);
           }
         }
       } else if (sub === 'validate') {
         const report = engine.validateGraph();
-        process.stdout.write(`\\nKnowledge Graph Validation: ${report.valid ? 'VALID' : 'INVALID'}\\n`);
-        process.stdout.write(`Nodes: ${report.totalNodes}, Edges: ${report.totalEdges}, Errors: ${report.errors.length}, Warnings: ${report.warnings.length}\\n\\n`);
+        process.stdout.write(`\nKnowledge Graph Validation: ${report.valid ? 'VALID' : 'INVALID'}\n`);
+        process.stdout.write(`Nodes: ${report.totalNodes}, Edges: ${report.totalEdges}, Errors: ${report.errors.length}, Warnings: ${report.warnings.length}\n\n`);
         if (report.errors.length > 0) {
-          process.stdout.write('ERRORS:\\n');
+          process.stdout.write('ERRORS:\n');
           for (const err of report.errors) {
-            process.stdout.write(`  [${err.code}] ${err.message}\\n    Remediation: ${err.remediation}\\n`);
+            process.stdout.write(`  [${err.code}] ${err.message}\n    Remediation: ${err.remediation}\n`);
           }
         }
         if (report.warnings.length > 0) {
-          process.stdout.write('\\nWARNINGS:\\n');
+          process.stdout.write('\nWARNINGS:\n');
           for (const warn of report.warnings) {
-            process.stdout.write(`  [${warn.code}] ${warn.message}\\n    Remediation: ${warn.remediation}\\n`);
+            process.stdout.write(`  [${warn.code}] ${warn.message}\n    Remediation: ${warn.remediation}\n`);
           }
         }
       } else if (sub === 'audit') {
@@ -558,9 +558,9 @@ async function main() {
         process.stdout.write(out.join('\n') + '\n');
       } else if (sub === 'mermaid') {
         const mermaid = engine.getGraphMermaid({ focusId: targetId });
-        process.stdout.write(`\\n\`\`\`mermaid\\n${mermaid}\\n\`\`\`\\n`);
+        process.stdout.write(`\n\`\`\`mermaid\n${mermaid}\n\`\`\`\n`);
       } else {
-        process.stderr.write('Usage: warden graph <validate|audit [--all]|lineage|impact|deps|mermaid> [id]\\n');
+        process.stderr.write('Usage: warden graph <validate|audit [--all]|lineage|impact|deps|mermaid> [id]\n');
         process.exit(1);
       }
       break;
@@ -572,15 +572,15 @@ async function main() {
       if (engine.getVectorStore().getDocumentCount() === 0) {
         const defaultDirs = discoverDefaultAdrDirs(wardenConfig.adrDirs);
         if (defaultDirs.length > 0) {
-          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\\n`);
+          process.stdout.write(`Index empty. Auto-indexing ${defaultDirs.join(', ')}...\n`);
           await engine.indexDirectories(defaultDirs);
         }
       }
 
       const terms = engine.getVocabulary();
-      process.stdout.write(`\\nHarvested In-Situ Architectural Vocabulary (${terms.length} terms):\\n\\n`);
+      process.stdout.write(`\nHarvested In-Situ Architectural Vocabulary (${terms.length} terms):\n\n`);
       for (const t of terms.slice(0, 50)) {
-        process.stdout.write(`- ${t.displayName} [\`${t.term}\`] (${t.docCount} docs, ${t.totalOccurrences} occurrences, sources: ${t.sources.join(', ')})\\n`);
+        process.stdout.write(`- ${t.displayName} [\`${t.term}\`] (${t.docCount} docs, ${t.totalOccurrences} occurrences, sources: ${t.sources.join(', ')})\n`);
       }
       break;
     }
@@ -635,6 +635,6 @@ Align Options:
 }
 
 main().catch((err) => {
-  process.stderr.write(`Error: ${(err as Error).message}\\n`);
+  process.stderr.write(`Error: ${(err as Error).message}\n`);
   process.exit(1);
 });
