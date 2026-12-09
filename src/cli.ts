@@ -11,9 +11,65 @@ import { createRemoteResolver } from './remote/resolver.js';
 import { SkillsInstaller } from './skills-installer.js';
 import { getWardenVersion } from './version.js';
 
+function printHelp(): void {
+  process.stdout.write(`
+ADR Warden (warden / adr-warden)
+Deterministic vector overlap guard and decision lineage graph for ADRs
+
+Usage:
+  warden version                             Show installed ADR Warden version (--version, -v)
+  warden mcp [--mode <author|construct|all>]  Start MCP server on stdio with progressive disclosure
+  warden align [options]                     Audit git changeset against approved and proposed ADRs
+  warden install-skills [options]            Install version-aligned agent skills to .agents directory
+  warden skills install [options]            Alias for install-skills
+  warden index [dir...]                      Index ADR directories with incremental embedding cache
+  warden search <query>                      Semantic vector search across indexed ADRs
+  warden check --file <path>                 Check a draft ADR file for overlap and duplicate risk
+  warden check -t <title> -c <ctx>           Check draft components for overlap
+  warden vocabulary                          List canonical technical terms harvested in-situ from ADRs
+  warden graph validate                      Validate knowledge graph (cycles, dangling links, split-brain)
+  warden graph lineage <id>                  Trace supersession lineage and active replacement chain
+  warden graph impact <id>                   Evaluate downstream blast radius and dependents
+  warden graph deps <id>                     Inspect upstream dependencies and prerequisites
+  warden graph mermaid [id]                  Export Mermaid architecture topology diagram
+  warden list                                List all indexed ADRs
+  warden get <id>                            View details of an indexed ADR
+  warden help                                Show this help message
+
+Install-Skills Options:
+  -t, --target <dir>                         Target directory (defaults to .agents/skills)
+  -r, --ref <git-ref>                        Git tag or branch (defaults to v<warden-version>)
+  --repo <owner/repo>                        GitHub repo (defaults to paulprogrammer/adr-warden)
+  --token <token>                            GitHub token for authentication/rate-limits
+  -f, --force                                Overwrite existing files (default true)
+  -g, --gemini                               Also mirror installed skills to .gemini/skills
+  -l, --local                                Fallback to local package skills if offline
+
+Align Options:
+  -i, --index <url-or-path>                  Remote URL or local path to index.json
+  -d, --diff <git-ref>                       Git ref or revision range to compare (e.g. origin/main...HEAD)
+  -s, --staged                               Compare staged git changes only
+  --summary <text>                           Pull request description or changeset intent summary
+  -t, --threshold <num>                      Relevance threshold cutoff (default 0.32)
+  --json                                     Output report in JSON format
+  -c, --config <path>                        Path to custom configuration file
+  --fail-on-noncompliance                   Exit with code 1 if binding standards are matched
+`);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const command = args[0] || 'help';
+
+  if (command === 'version' || command === '--version' || command === '-v') {
+    process.stdout.write(`adr-warden v${getWardenVersion()}\n`);
+    return;
+  }
+
+  if (command === 'help' || command === '--help' || command === '-h') {
+    printHelp();
+    return;
+  }
 
   if (command === 'mcp') {
     const { values } = parseArgs({
@@ -585,50 +641,8 @@ async function main() {
       break;
     }
 
-    case 'help':
     default: {
-      process.stdout.write(`
-ADR Warden (warden / adr-warden)
-Deterministic vector overlap guard and decision lineage graph for ADRs
-
-Usage:
-  warden mcp [--mode <author|construct|all>]  Start MCP server on stdio with progressive disclosure
-  warden align [options]                     Audit git changeset against approved and proposed ADRs
-  warden install-skills [options]            Install version-aligned agent skills to .agents directory
-  warden skills install [options]            Alias for install-skills
-  warden index [dir...]                      Index ADR directories with incremental embedding cache
-  warden search <query>                      Semantic vector search across indexed ADRs
-  warden check --file <path>                 Check a draft ADR file for overlap and duplicate risk
-  warden check -t <title> -c <ctx>           Check draft components for overlap
-  warden vocabulary                          List canonical technical terms harvested in-situ from ADRs
-  warden graph validate                      Validate knowledge graph (cycles, dangling links, split-brain)
-  warden graph lineage <id>                  Trace supersession lineage and active replacement chain
-  warden graph impact <id>                   Evaluate downstream blast radius and dependents
-  warden graph deps <id>                     Inspect upstream dependencies and prerequisites
-  warden graph mermaid [id]                  Export Mermaid architecture topology diagram
-  warden list                                List all indexed ADRs
-  warden get <id>                            View details of an indexed ADR
-  warden help                                Show this help message
-
-Install-Skills Options:
-  -t, --target <dir>                         Target directory (defaults to .agents/skills)
-  -r, --ref <git-ref>                        Git tag or branch (defaults to v<warden-version>)
-  --repo <owner/repo>                        GitHub repo (defaults to paulprogrammer/adr-warden)
-  --token <token>                            GitHub token for authentication/rate-limits
-  -f, --force                                Overwrite existing files (default true)
-  -g, --gemini                               Also mirror installed skills to .gemini/skills
-  -l, --local                                Fallback to local package skills if offline
-
-Align Options:
-  -i, --index <url-or-path>                  Remote URL or local path to index.json
-  -d, --diff <git-ref>                       Git ref or revision range to compare (e.g. origin/main...HEAD)
-  -s, --staged                               Compare staged git changes only
-  --summary <text>                           Pull request description or changeset intent summary
-  -t, --threshold <num>                      Relevance threshold cutoff (default 0.32)
-  --json                                     Output report in JSON format
-  -c, --config <path>                        Path to custom configuration file
-  --fail-on-noncompliance                   Exit with code 1 if binding standards are matched
-`);
+      printHelp();
       break;
     }
   }

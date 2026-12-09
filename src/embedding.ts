@@ -1,7 +1,97 @@
-import { pipeline, type FeatureExtractionPipeline } from '@huggingface/transformers';
+import type { FeatureExtractionPipeline } from '@huggingface/transformers';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import * as nodeModule from 'node:module';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+let onnxResolveHookInstalled = false;
+
+function isTransformersParentUrl(parentURL: string | undefined): boolean {
+  if (!parentURL) return false;
+  try {
+    return decodeURIComponent(parentURL).includes('@huggingface/transformers');
+  } catch {
+    return parentURL.includes('@huggingface/transformers');
+  }
+}
+
+/**
+ * Fallback ESM resolver for `@huggingface/transformers`, which imports
+ * `onnxruntime-common` directly without declaring it in `dependencies`.
+ * Under isolated virtual stores (e.g. pnpm v11 global installs), resolving
+ * from `onnxruntime-node` locates the sibling `onnxruntime-common` package.
+ */
+export const resolveOnnxruntimeCommonFallback: nodeModule.ResolveHookSync = (
+  specifier,
+  context,
+  nextResolve
+) => {
+  try {
+    return nextResolve(specifier, context);
+  } catch (err) {
+    if (
+      (err as NodeJS.ErrnoException)?.code === 'ERR_MODULE_NOT_FOUND' &&
+      specifier === 'onnxruntime-common' &&
+      context.parentURL &&
+      isTransformersParentUrl(context.parentURL)
+    ) {
+      const ortNodePath = nodeModule
+        .createRequire(context.parentURL)
+        .resolve('onnxruntime-node');
+      return nextResolve(specifier, {
+        ...context,
+        parentURL: pathToFileURL(ortNodePath).href,
+      });
+    }
+    throw err;
+  }
+};
+
+/**
+ * Registers the `onnxruntime-common` resolution fallback hook idempotently.
+ */
+export function installOnnxruntimeCommonResolveHook(): void {
+  if (onnxResolveHookInstalled) return;
+  onnxResolveHookInstalled = true;
+
+  if (typeof nodeModule.registerHooks === 'function') {
+    nodeModule.registerHooks({ resolve: resolveOnnxruntimeCommonFallback });
+  } else if (typeof nodeModule.register === 'function') {
+    const asyncHookSource = `
+      import { createRequire } from 'node:module';
+      import { pathToFileURL } from 'node:url';
+      export async function resolve(specifier, context, nextResolve) {
+        try {
+          return await nextResolve(specifier, context);
+        } catch (err) {
+          const parentURL = context.parentURL;
+          let isTransformers = false;
+          if (parentURL) {
+            try {
+              isTransformers = decodeURIComponent(parentURL).includes('@huggingface/transformers');
+            } catch {
+              isTransformers = parentURL.includes('@huggingface/transformers');
+            }
+          }
+          if (
+            err?.code === 'ERR_MODULE_NOT_FOUND' &&
+            specifier === 'onnxruntime-common' &&
+            isTransformers
+          ) {
+            const ortNodePath = createRequire(parentURL).resolve('onnxruntime-node');
+            return nextResolve(specifier, {
+              ...context,
+              parentURL: pathToFileURL(ortNodePath).href,
+            });
+          }
+          throw err;
+        }
+      }
+    `;
+    nodeModule.register('data:text/javascript,' + encodeURIComponent(asyncHookSource));
+  }
+}
 
 export interface EmbeddingEngineOptions {
   modelName?: string;
@@ -28,10 +118,17 @@ export class EmbeddingEngine {
 
   private async getExtractor(): Promise<FeatureExtractionPipeline> {
     if (!this.extractorPromise) {
-      this.extractorPromise = pipeline(
-        'feature-extraction',
-        this.modelName
-      ) as Promise<FeatureExtractionPipeline>;
+      this.extractorPromise = (async () => {
+        installOnnxruntimeCommonResolveHook();
+        const { pipeline } = await import('@huggingface/transformers');
+        return (await pipeline(
+          'feature-extraction',
+          this.modelName
+        )) as FeatureExtractionPipeline;
+      })().catch((err) => {
+        this.extractorPromise = null;
+        throw err;
+      });
     }
     return this.extractorPromise;
   }

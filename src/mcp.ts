@@ -8,6 +8,7 @@ import type { AdrStatus, SectionType } from './types.js';
 import { loadWardenConfig } from './config.js';
 import { createRemoteResolver } from './remote/resolver.js';
 import type { RemoteProviderConfig } from './remote/types.js';
+import { getWardenVersion } from './version.js';
 
 export interface McpServerConfig {
   adrDirs?: string[];
@@ -77,7 +78,7 @@ export function createMcpServer(userConfig: McpServerConfig = {}): {
 
   const server = new McpServer({
     name: 'adr-warden',
-    version: '1.0.4',
+    version: getWardenVersion(),
   });
 
   const adrDirs = discoverDefaultAdrDirs(config.adrDirs);
