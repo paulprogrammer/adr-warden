@@ -30,6 +30,7 @@ Before citing, extending, or modifying an ADR, confirm whether it represents the
 2. Inspect the returned lineage report:
    - If `isActive` is `true`: The record is current. Proceed with citation or extension.
    - If `isActive` is `false`: The record is superseded. Identify the `activeStandardId` and re-target your proposal to build upon the active standard.
+   - Amendments (`AMENDED_BY` steps in `timeline`) modify a record in place and do not make it inactive. Read the amending ADRs alongside the original before citing it.
 
 ### 2. Upstream Dependency Verification
 

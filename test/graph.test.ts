@@ -739,3 +739,65 @@ describe('AdrKnowledgeGraph reference audit: inactive references', () => {
     expect(graph.auditReferences().inactiveReferences).toEqual([]);
   });
 });
+
+describe('AdrKnowledgeGraph lineage with amendments', () => {
+  let graph: AdrKnowledgeGraph;
+  const add = (id: string, status = 'accepted', date?: string) =>
+    graph.addNode({ id, title: `R${id}`, status, date, filePath: `/${id}.md`, catalog: 'target' });
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+  });
+
+  it('keeps an amended record active and lists the amendment in the timeline', () => {
+    add('0001', 'accepted', '2024-01-01');
+    add('0002', 'accepted', '2024-06-01');
+    graph.addEdge('0002', '0001', 'AMENDS');
+
+    const lineage = graph.getLineage('0001');
+    expect(lineage.isActive).toBe(true);
+    expect(lineage.activeStandardId).toBe('0001');
+    expect(lineage.successors).toEqual([]);
+    expect(lineage.timeline).toEqual([{ fromId: '0001', toId: '0002', relation: 'AMENDED_BY', date: '2024-06-01' }]);
+    expect(lineage.summary).toBe('ADR-0001 is the current active standard. Amended by: ADR-0002.');
+  });
+
+  it('still resolves the successor when a superseded record was also amended', () => {
+    add('0001', 'superseded');
+    add('0002');
+    add('0003');
+    graph.addEdge('0002', '0001', 'AMENDS');
+    graph.addEdge('0003', '0001', 'OBSOLETES');
+
+    const lineage = graph.getLineage('0001');
+    expect(lineage.isActive).toBe(false);
+    expect(lineage.activeStandardId).toBe('0003');
+    expect(lineage.successors).toEqual(['0003']);
+    expect(lineage.timeline.map((t) => `${t.fromId}-${t.relation}->${t.toId}`)).toEqual([
+      '0001-AMENDED_BY->0002',
+      '0001-OBSOLETED_BY->0003',
+    ]);
+  });
+
+  it('records amendments to successors along the chain without following them', () => {
+    add('0001', 'superseded');
+    add('0002');
+    add('0003');
+    graph.addEdge('0002', '0001', 'OBSOLETES');
+    graph.addEdge('0003', '0002', 'AMENDS');
+
+    const lineage = graph.getLineage('0001');
+    expect(lineage.activeStandardId).toBe('0002');
+    expect(lineage.successors).toEqual(['0002']);
+    expect(lineage.timeline.map((t) => `${t.fromId}-${t.relation}->${t.toId}`)).toEqual([
+      '0001-OBSOLETED_BY->0002',
+      '0002-AMENDED_BY->0003',
+    ]);
+  });
+
+  it('reports no amendments for an unamended active record', () => {
+    add('0001');
+    expect(graph.getLineage('0001').summary).toBe('ADR-0001 is the current active standard.');
+  });
+});
+

@@ -245,29 +245,39 @@ export class AdrKnowledgeGraph {
     const visitedSuccessors = new Set<string>();
     const successors: string[] = [];
 
-    // Follow obsoletion and amendment chains forward
+    // Follow the supersession chain forward. Only OBSOLETED_BY replaces a record;
+    // amendments modify a record in place, so they are recorded in the timeline but
+    // never change which record is the active standard.
+    const amendments: string[] = [];
     let currentId = canonicalId;
     while (true) {
       visitedSuccessors.add(currentId);
       const incomingInv = this.incoming.get(currentId) || [];
-      const obsEdge = incomingInv.find((e) => e.type === 'OBSOLETED_BY');
-      const amendEdge = incomingInv.find((e) => e.type === 'AMENDED_BY');
-      const forwardEdge = obsEdge || amendEdge;
 
-      if (!forwardEdge || visitedSuccessors.has(forwardEdge.target)) {
+      for (const amendEdge of incomingInv.filter((e) => e.type === 'AMENDED_BY')) {
+        if (currentId === canonicalId) amendments.push(amendEdge.target);
+        timeline.push({
+          fromId: currentId,
+          toId: amendEdge.target,
+          relation: 'AMENDED_BY',
+          date: this.nodes.get(amendEdge.target)?.date,
+        });
+      }
+
+      const obsEdge = incomingInv.find((e) => e.type === 'OBSOLETED_BY');
+      if (!obsEdge || visitedSuccessors.has(obsEdge.target)) {
         break;
       }
 
-      const nextNode = this.nodes.get(forwardEdge.target);
       timeline.push({
         fromId: currentId,
-        toId: forwardEdge.target,
-        relation: forwardEdge.type,
-        date: nextNode?.date,
+        toId: obsEdge.target,
+        relation: 'OBSOLETED_BY',
+        date: this.nodes.get(obsEdge.target)?.date,
       });
 
-      successors.push(forwardEdge.target);
-      currentId = forwardEdge.target;
+      successors.push(obsEdge.target);
+      currentId = obsEdge.target;
     }
 
     // Follow obsoletion chain backward to roots
@@ -295,6 +305,9 @@ export class AdrKnowledgeGraph {
       summary = `ADR-${canonicalId} is the current active standard.`;
       if (ancestors.length > 0) {
         summary += ` It obsoletes prior art: ADR-${ancestors.join(', ADR-')}.`;
+      }
+      if (amendments.length > 0) {
+        summary += ` Amended by: ADR-${amendments.join(', ADR-')}.`;
       }
     } else {
       summary = `ADR-${canonicalId} has been superseded in lineage. Active replacement is ADR-${activeStandardId}.`;
