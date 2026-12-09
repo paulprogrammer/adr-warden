@@ -83,4 +83,19 @@ describe('AdrEngine Integration & Overlap Analysis', () => {
     const all = engine.listAdrs();
     expect(all.length).toBeGreaterThanOrEqual(10);
   });
+
+  it('refreshes parser output for cached documents without re-embedding them', async () => {
+    const store = engine.getVectorStore();
+    const original = store.getDocument('0001')!;
+    const chunksBefore = store.getChunksForDoc('0001');
+
+    // Simulate an index written by an older parser (pre legacy-marker citations).
+    store.refreshDocument({ ...original, inlineReferences: ['12'] });
+
+    const stats = await engine.indexDirectories([docsAdrDir]);
+    expect(stats.indexedFiles).toBe(0);
+    expect(stats.cachedFiles).toBe(store.getDocumentCount());
+    expect(store.getDocument('0001')?.inlineReferences).toEqual(original.inlineReferences);
+    expect(store.getChunksForDoc('0001')).toBe(chunksBefore);
+  });
 });

@@ -237,13 +237,25 @@ export function extractTechnicalEntities(content: string): string[] {
   return Array.from(entities);
 }
 
+export const LEGACY_CITATION_PREFIX = 'legacy:';
+
+// Returns target-catalog citations as raw numeric IDs ("0014") and legacy-catalog
+// citations as "legacy:<n>" with leading zeros stripped ("legacy:12"). Keeping the
+// legacy marker matters: legacy and target catalogs reuse the same numbers, so a
+// bare "12" would resolve to target ADR 0012.
 export function extractInlineCitations(content: string, selfId: string): string[] {
   const citations = new Set<string>();
-  const pattern = /(?:legacy\s+adr[-:\s]*([0-9]{1,4})|adr[-:\s]*([0-9]{3,4})|(?:docs\/adr|legacy_adr)\/(?:adr-)?([0-9]{3,4}))/gi;
+  const pattern =
+    /(?:legacy\s+adr[-:\s]*([0-9]{1,4})|(?:legacy_adr|legacy)\/(?:adr-)?([0-9]{1,4})|docs\/adr\/(?:adr-)?([0-9]{3,4})|adr[-:\s]*([0-9]{3,4}))/gi;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(content)) !== null) {
-    const rawId = (match[1] || match[2] || match[3] || '').trim();
-    if (rawId && rawId !== selfId && !citations.has(rawId)) {
+    const legacyDigits = match[1] || match[2];
+    if (legacyDigits) {
+      citations.add(`${LEGACY_CITATION_PREFIX}${parseInt(legacyDigits, 10)}`);
+      continue;
+    }
+    const rawId = (match[3] || match[4] || '').trim();
+    if (rawId && rawId !== selfId) {
       citations.add(rawId);
     }
   }

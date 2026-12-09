@@ -37,6 +37,7 @@ describe('MCP Progressive Disclosure Modes', () => {
     expect(toolNames).not.toContain('adr_graph_lineage');
     expect(toolNames).not.toContain('adr_graph_impact');
     expect(toolNames).not.toContain('adr_graph_validate');
+    expect(toolNames).not.toContain('adr_graph_audit');
     expect(toolNames).not.toContain('adr_graph_mermaid');
     expect(toolNames).not.toContain('list_adr_vocabulary');
 

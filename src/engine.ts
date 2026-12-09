@@ -11,6 +11,7 @@ import type {
   OverlapVerdict,
   SearchMode,
   SearchResult,
+  ReferenceAuditOptions,
   SectionType,
 } from './types.js';
 import { VectorStore } from './vector-store.js';
@@ -143,6 +144,10 @@ export class AdrEngine {
     return this.knowledgeGraph.validate();
   }
 
+  public auditReferences(options?: ReferenceAuditOptions) {
+    return this.knowledgeGraph.auditReferences(options);
+  }
+
   public getGraphMermaid(options?: { focusId?: string; radius?: number }) {
     return this.knowledgeGraph.toMermaid(options);
   }
@@ -185,8 +190,12 @@ export class AdrEngine {
       if (
         !options.force &&
         existingDoc &&
-        existingDoc.contentHash === parsed.contentHash
+        existingDoc.contentHash === parsed.contentHash &&
+        existingDoc.id === parsed.id
       ) {
+        // Content is unchanged, so embeddings stay valid, but parser output (e.g.
+        // inline citation format) may have changed between releases. Refresh it.
+        this.vectorStore.refreshDocument(parsed);
         cachedFiles++;
         continue;
       }

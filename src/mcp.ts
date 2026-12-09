@@ -781,6 +781,46 @@ export function createMcpServer(userConfig: McpServerConfig = {}): {
       }
     );
 
+    // Tool: adr_graph_audit
+    server.tool(
+      'adr_graph_audit',
+      'Report-only audit of the ADR graph: lists cycles that mix EXTENDS/DEPENDS_ON/AMENDS relations (legal, but worth review) and references from active ADRs to legacy, deprecated, or superseded records. Never fails validation.',
+      {
+        include_inactive_sources: z
+          .boolean()
+          .optional()
+          .describe('Also report references made by deprecated, superseded, or rejected ADRs (default: false)'),
+      },
+      async ({ include_inactive_sources }) => {
+        try {
+          const report = engine.auditReferences({ includeInactiveSources: include_inactive_sources });
+
+          let output = `## ADR Reference Audit\n\n${report.summary}\n\n`;
+          output += `### Mixed-Relation Cycles (${report.mixedCycles.length}${report.mixedCyclesTruncated ? ', truncated' : ''})\n\n`;
+          output += report.mixedCycles.length === 0 ? 'None.\n' : report.mixedCycles.map((c) => `- \`${c.path}\``).join('\n') + '\n';
+
+          output += `\n### References to Inactive ADRs (${report.inactiveReferences.length})\n\n`;
+          if (report.inactiveReferences.length === 0) {
+            output += 'None.\n';
+          } else {
+            output += '| Source | Relation | Target | Kind | Declared | Active Successor |\n';
+            output += '|---|---|---|---|---|---|\n';
+            for (const r of report.inactiveReferences) {
+              const target = r.targetKind === 'legacy' ? `legacy ADR-${r.targetId.slice('legacy:'.length)}` : `ADR-${r.targetId}`;
+              output += `| ADR-${r.sourceId} | ${r.relation} | ${target} | ${r.targetKind} | ${r.explicit ? 'explicit' : 'inline'} | ${r.activeSuccessorId ? `ADR-${r.activeSuccessorId}` : '-'} |\n`;
+            }
+          }
+
+          return { content: [{ type: 'text', text: output }] };
+        } catch (error) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `Error auditing ADR references: ${(error as Error).message}` }],
+          };
+        }
+      }
+    );
+
     // Tool: adr_graph_mermaid
     server.tool(
       'adr_graph_mermaid',

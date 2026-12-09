@@ -540,11 +540,27 @@ async function main() {
             process.stdout.write(`  [${warn.code}] ${warn.message}\\n    Remediation: ${warn.remediation}\\n`);
           }
         }
+      } else if (sub === 'audit') {
+        // Report-only: always exits 0. Use `graph validate` as the CI gate.
+        const report = engine.auditReferences({ includeInactiveSources: args.includes('--all') });
+        const out: string[] = ['', 'ADR Reference Audit', report.summary, ''];
+        out.push(`Mixed-relation cycles (${report.mixedCycles.length}${report.mixedCyclesTruncated ? ', truncated' : ''}):`);
+        if (report.mixedCycles.length === 0) out.push('  none');
+        for (const c of report.mixedCycles) out.push(`  - ${c.path}`);
+        out.push('', `References to inactive ADRs (${report.inactiveReferences.length}):`);
+        if (report.inactiveReferences.length === 0) out.push('  none');
+        for (const r of report.inactiveReferences) {
+          const target = r.targetKind === 'legacy' ? `legacy ADR-${r.targetId.slice('legacy:'.length)}` : `ADR-${r.targetId}`;
+          const successor = r.activeSuccessorId ? ` -> use ADR-${r.activeSuccessorId}` : '';
+          const kind = r.explicit ? 'explicit' : 'inline';
+          out.push(`  - ADR-${r.sourceId} ${r.relation} ${target} [${r.targetKind}, ${kind}]${successor}`);
+        }
+        process.stdout.write(out.join('\n') + '\n');
       } else if (sub === 'mermaid') {
         const mermaid = engine.getGraphMermaid({ focusId: targetId });
         process.stdout.write(`\\n\`\`\`mermaid\\n${mermaid}\\n\`\`\`\\n`);
       } else {
-        process.stderr.write('Usage: warden graph <validate|lineage|impact|deps|mermaid> [id]\\n');
+        process.stderr.write('Usage: warden graph <validate|audit [--all]|lineage|impact|deps|mermaid> [id]\\n');
         process.exit(1);
       }
       break;

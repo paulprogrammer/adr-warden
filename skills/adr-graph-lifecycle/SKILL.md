@@ -75,7 +75,22 @@ Before committing changes to `docs/adr/` or opening a pull request:
      - `ORPHAN_RECORD`: Disconnected record. Determine whether it should extend a core standard or cite related decisions.
 3. Do not proceed to commit if any fatal errors are returned.
 
-### 5. Mermaid Architecture Visualization
+### 5. Reference Hygiene Audit
+
+Validation deliberately tolerates two patterns that still deserve review. Run the audit after validation passes, and before retiring or superseding a record:
+
+1. Call `adr_graph_audit`:
+   ```json
+   {
+     "include_inactive_sources": false
+   }
+   ```
+2. Evaluate the report (findings are advisory and never block a commit):
+   - **Mixed-Relation Cycles**: Loops that combine `EXTENDS`, `DEPENDS_ON`, and `AMENDS` (e.g. `0001 -[EXTENDS]-> 0002 -[DEPENDS_ON]-> 0001`). Single-type loops already fail validation; mixed loops are legal but usually mean the extension and the prerequisite point the wrong way. Confirm the direction is intentional.
+   - **References to Inactive ADRs**: Active records that extend, depend on, amend, or cite a `deprecated` or `superseded` record, or cite the legacy catalog (`legacy ADR-12`). Where an active successor is listed, re-target the reference to it. Legacy citations should be replaced with the target-catalog record that harmonized them.
+3. Set `include_inactive_sources: true` only for archaeology; references between retired records are normally noise.
+
+### 6. Mermaid Architecture Visualization
 
 To generate relationship diagrams for documentation or architectural reviews:
 
@@ -98,4 +113,5 @@ Tool | Purpose | Arguments
 `adr_graph_impact` | Evaluates downstream blast radius, dependents, and citations | `id`
 `adr_graph_dependencies` | Inspects upstream prerequisites in topological order | `id`
 `adr_graph_validate` | Verifies integrity (cycles, broken links, status contradictions) | none
+`adr_graph_audit` | Advisory report: mixed-relation cycles and references to legacy/deprecated/superseded ADRs | `include_inactive_sources`
 `adr_graph_mermaid` | Renders Mermaid relationship diagram | `focus_id`, `radius`

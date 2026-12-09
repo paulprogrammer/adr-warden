@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseAdrMarkdown, createChunks } from '../src/parser.js';
+import { parseAdrMarkdown, createChunks, extractInlineCitations } from '../src/parser.js';
 import { resolve } from 'node:path';
 
 describe('ADR Parser', () => {
@@ -90,5 +90,36 @@ Deploy OpenTelemetry collector DaemonSet to GKE and route to Google Cloud.
     expect(doc.entities).toContain('postgres');
     expect(doc.entities).toContain('caf');
     expect(doc.entities).toContain('adr-0014');
+  });
+});
+
+describe('extractInlineCitations', () => {
+  it('returns target-catalog citations as raw IDs', () => {
+    const refs = extractInlineCitations('Builds on ADR-0014 and docs/adr/0021-cache.md.', '0050');
+    expect(refs).toEqual(['0014', '0021']);
+  });
+
+  it.each([
+    ['legacy ADR 12', 'legacy:12'],
+    ['Legacy ADR-012', 'legacy:12'],
+    ['legacy adr:0012', 'legacy:12'],
+    ['see legacy_adr/ADR-012-deploy.md', 'legacy:12'],
+    ['see docs/legacy/0012-deploy.md', 'legacy:12'],
+    ['legacy ADR 7', 'legacy:7'],
+  ])('marks %j as a legacy citation', (text, expected) => {
+    expect(extractInlineCitations(text, '0050')).toEqual([expected]);
+  });
+
+  it('keeps a legacy citation distinct from the target ADR with the same number', () => {
+    const refs = extractInlineCitations('Replaces legacy ADR 12; complements ADR-0012.', '0050');
+    expect(refs).toEqual(['legacy:12', '0012']);
+  });
+
+  it('deduplicates spellings of the same legacy record', () => {
+    expect(extractInlineCitations('legacy ADR 12, legacy_adr/0012, Legacy ADR-012', '0050')).toEqual(['legacy:12']);
+  });
+
+  it('drops self-citations and short bare numbers', () => {
+    expect(extractInlineCitations('This is ADR-0050. See ADR-7 for nothing.', '0050')).toEqual([]);
   });
 });

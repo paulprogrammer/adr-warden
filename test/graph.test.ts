@@ -521,3 +521,221 @@ describe('AdrKnowledgeGraph stale prerequisite warnings', () => {
     expect(graph.validate().warnings.filter((w) => w.code === 'STATUS_CONTRADICTION')).toEqual([]);
   });
 });
+
+describe('AdrKnowledgeGraph reference audit: mixed cycles', () => {
+  let graph: AdrKnowledgeGraph;
+  const add = (...ids: string[]) =>
+    ids.forEach((id) => graph.addNode({ id, title: `R${id}`, status: 'accepted', filePath: `/${id}.md`, catalog: 'target' }));
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+  });
+
+  it('reports a two-node EXTENDS/DEPENDS_ON cycle without failing validation', () => {
+    add('0001', '0002');
+    graph.addEdge('0001', '0002', 'EXTENDS');
+    graph.addEdge('0002', '0001', 'DEPENDS_ON');
+
+    expect(graph.validate().valid).toBe(true);
+    expect(graph.validate().errors.filter((e) => e.code === 'CYCLE_DETECTED')).toEqual([]);
+
+    const audit = graph.auditReferences();
+    expect(audit.mixedCycles).toEqual([
+      {
+        nodeIds: ['0001', '0002'],
+        relations: ['EXTENDS', 'DEPENDS_ON'],
+        path: '0001 -[EXTENDS]-> 0002 -[DEPENDS_ON]-> 0001',
+      },
+    ]);
+    expect(audit.mixedCyclesTruncated).toBe(false);
+  });
+
+  it('roots each cycle at its lowest ID regardless of insertion order', () => {
+    add('0003', '0002', '0001');
+    graph.addEdge('0003', '0001', 'AMENDS');
+    graph.addEdge('0001', '0002', 'DEPENDS_ON');
+    graph.addEdge('0002', '0003', 'DEPENDS_ON');
+
+    const [cycle] = graph.auditReferences().mixedCycles;
+    expect(cycle.path).toBe('0001 -[DEPENDS_ON]-> 0002 -[DEPENDS_ON]-> 0003 -[AMENDS]-> 0001');
+  });
+
+  it('reports each distinct mixed cycle once, including parallel edges of different types', () => {
+    add('0001', '0002', '0003');
+    graph.addEdge('0001', '0002', 'EXTENDS');
+    graph.addEdge('0001', '0002', 'AMENDS');
+    graph.addEdge('0002', '0001', 'DEPENDS_ON');
+    graph.addEdge('0002', '0003', 'DEPENDS_ON');
+    graph.addEdge('0003', '0001', 'EXTENDS');
+
+    const paths = graph.auditReferences().mixedCycles.map((c) => c.path).sort();
+    expect(paths).toEqual([
+      '0001 -[AMENDS]-> 0002 -[DEPENDS_ON]-> 0001',
+      '0001 -[AMENDS]-> 0002 -[DEPENDS_ON]-> 0003 -[EXTENDS]-> 0001',
+      '0001 -[EXTENDS]-> 0002 -[DEPENDS_ON]-> 0001',
+      '0001 -[EXTENDS]-> 0002 -[DEPENDS_ON]-> 0003 -[EXTENDS]-> 0001',
+    ]);
+  });
+
+  it('does not report single-type cycles (validate owns those)', () => {
+    add('0001', '0002');
+    graph.addEdge('0001', '0002', 'DEPENDS_ON');
+    graph.addEdge('0002', '0001', 'DEPENDS_ON');
+
+    expect(graph.auditReferences().mixedCycles).toEqual([]);
+    expect(graph.validate().valid).toBe(false);
+  });
+
+  it('ignores self-loops, REFERENCES, and OBSOLETES when looking for mixed cycles', () => {
+    add('0001', '0002', '0003', '0004');
+    graph.addEdge('0001', '0001', 'EXTENDS');
+    graph.addEdge('0002', '0003', 'EXTENDS');
+    graph.addEdge('0003', '0002', 'REFERENCES');
+    graph.addEdge('0003', '0004', 'DEPENDS_ON');
+    graph.addEdge('0004', '0003', 'OBSOLETES');
+
+    expect(graph.auditReferences().mixedCycles).toEqual([]);
+  });
+
+  it('reports nothing for an acyclic mixed hierarchy', () => {
+    add('0001', '0002', '0003');
+    graph.addEdge('0003', '0002', 'EXTENDS');
+    graph.addEdge('0002', '0001', 'DEPENDS_ON');
+    graph.addEdge('0003', '0001', 'AMENDS');
+
+    expect(graph.auditReferences().mixedCycles).toEqual([]);
+  });
+
+  it('ignores edges to non-existent ADRs', () => {
+    add('0001');
+    graph.addEdge('0001', '0404', 'EXTENDS');
+    graph.addEdge('0404', '0001', 'DEPENDS_ON');
+
+    expect(graph.auditReferences().mixedCycles).toEqual([]);
+  });
+
+  it('caps reported cycles and flags truncation', () => {
+    add('0001', '0002', '0003');
+    graph.addEdge('0001', '0002', 'EXTENDS');
+    graph.addEdge('0001', '0002', 'AMENDS');
+    graph.addEdge('0002', '0001', 'DEPENDS_ON');
+    graph.addEdge('0002', '0003', 'DEPENDS_ON');
+    graph.addEdge('0003', '0001', 'EXTENDS');
+
+    const audit = graph.auditReferences({ maxCycles: 2 });
+    expect(audit.mixedCycles).toHaveLength(2);
+    expect(audit.mixedCyclesTruncated).toBe(true);
+    expect(audit.summary).toMatch(/^2\+ mixed-relation cycle/);
+  });
+});
+
+describe('AdrKnowledgeGraph reference audit: inactive references', () => {
+  let graph: AdrKnowledgeGraph;
+
+  beforeEach(() => {
+    graph = new AdrKnowledgeGraph();
+  });
+
+  it('reports explicit and inline references to deprecated and superseded ADRs with the active successor', () => {
+    graph.buildFromDocuments([
+      makeDoc('0001', { status: 'superseded' }),
+      makeDoc('0002', { status: 'superseded', supersedes: ['0001'] }),
+      makeDoc('0003', { supersedes: ['0002'] }),
+      makeDoc('0004', { status: 'deprecated' }),
+      makeDoc('0005', { extends: ['0001'], dependsOn: ['0004'] }, { inlineReferences: ['ADR-0002'] }),
+    ]);
+
+    expect(graph.auditReferences().inactiveReferences).toEqual([
+      {
+        sourceId: '0005',
+        sourceStatus: 'accepted',
+        targetId: '0001',
+        targetTitle: 'Record 0001',
+        targetKind: 'superseded',
+        relation: 'EXTENDS',
+        explicit: true,
+        activeSuccessorId: '0003',
+      },
+      {
+        sourceId: '0005',
+        sourceStatus: 'accepted',
+        targetId: '0002',
+        targetTitle: 'Record 0002',
+        targetKind: 'superseded',
+        relation: 'REFERENCES',
+        explicit: false,
+        activeSuccessorId: '0003',
+      },
+      {
+        sourceId: '0005',
+        sourceStatus: 'accepted',
+        targetId: '0004',
+        targetTitle: 'Record 0004',
+        targetKind: 'deprecated',
+        relation: 'DEPENDS_ON',
+        explicit: true,
+        activeSuccessorId: undefined,
+      },
+    ]);
+  });
+
+  it('reports inline citations into the legacy catalog and does not link them to same-numbered target ADRs', () => {
+    graph.buildFromDocuments([
+      makeDoc('0012'),
+      makeDoc('0020', {}, { inlineReferences: ['legacy:12', 'ADR-0012'] }),
+    ]);
+
+    const refs = graph.auditReferences().inactiveReferences;
+    expect(refs).toEqual([
+      { sourceId: '0020', sourceStatus: 'accepted', targetId: 'legacy:12', targetKind: 'legacy', relation: 'REFERENCES', explicit: false },
+    ]);
+    expect(graph.getOutgoingEdges('0020', 'REFERENCES').map((e) => e.target)).toEqual(['0012']);
+    expect(graph.resolveId('legacy:12')).toBeUndefined();
+  });
+
+  it('skips the OBSOLETES edge from a successor to the record it replaced', () => {
+    graph.buildFromDocuments([makeDoc('0001', { status: 'superseded' }), makeDoc('0002', { supersedes: ['0001'] })]);
+
+    expect(graph.auditReferences().inactiveReferences).toEqual([]);
+  });
+
+  it('skips references made by inactive ADRs unless includeInactiveSources is set', () => {
+    graph.buildFromDocuments([
+      makeDoc('0001', { status: 'deprecated' }),
+      makeDoc('0002', { status: 'superseded', dependsOn: ['0001'] }, { inlineReferences: ['legacy:3'] }),
+      makeDoc('0003', { status: 'rejected', extends: ['0001'] }),
+    ]);
+
+    expect(graph.auditReferences().inactiveReferences).toEqual([]);
+    const all = graph.auditReferences({ includeInactiveSources: true }).inactiveReferences;
+    expect(all.map((r) => `${r.sourceId}->${r.targetId}`)).toEqual(['0002->0001', '0002->legacy:3', '0003->0001']);
+  });
+
+  it('reports nothing when active ADRs only reference active ADRs', () => {
+    graph.buildFromDocuments([
+      makeDoc('0001'),
+      makeDoc('0002', { status: 'proposed', extends: ['0001'] }, { inlineReferences: ['ADR-0001'] }),
+    ]);
+
+    const audit = graph.auditReferences();
+    expect(audit.inactiveReferences).toEqual([]);
+    expect(audit.summary).toBe('0 mixed-relation cycle(s); 0 reference(s) to inactive ADRs (0 legacy, 0 deprecated, 0 superseded).');
+  });
+
+  it('treats status case-insensitively and ignores dangling targets', () => {
+    graph.buildFromDocuments([
+      makeDoc('0001', { status: 'Deprecated' }),
+      makeDoc('0002', { dependsOn: ['0001', '0404'] }),
+    ]);
+
+    const refs = graph.auditReferences().inactiveReferences;
+    expect(refs.map((r) => [r.targetId, r.targetKind])).toEqual([['0001', 'deprecated']]);
+  });
+
+  it('clears legacy citations on rebuild', () => {
+    graph.buildFromDocuments([makeDoc('0001', {}, { inlineReferences: ['legacy:9'] })]);
+    graph.buildFromDocuments([makeDoc('0001')]);
+
+    expect(graph.auditReferences().inactiveReferences).toEqual([]);
+  });
+});

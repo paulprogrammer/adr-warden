@@ -106,6 +106,46 @@ export interface GraphValidationReport {
   summary: string;
 }
 
+// Reference audit (report-only; never affects validate()).
+export interface MixedCycle {
+  // Traversal order starting at the lowest ID; the closing node is not repeated.
+  nodeIds: string[];
+  // relations[i] labels the edge nodeIds[i] -> nodeIds[(i + 1) % nodeIds.length].
+  relations: RelationType[];
+  // Human-readable form, e.g. "0001 -[EXTENDS]-> 0002 -[DEPENDS_ON]-> 0001".
+  path: string;
+}
+
+export type InactiveTargetKind = 'legacy' | 'deprecated' | 'superseded';
+
+export interface InactiveReference {
+  sourceId: string;
+  sourceStatus: AdrStatus;
+  // Canonical target ID, or "legacy:<n>" for citations into the legacy catalog.
+  targetId: string;
+  targetTitle?: string;
+  targetKind: InactiveTargetKind;
+  relation: RelationType;
+  explicit: boolean;
+  // For superseded targets: end of the OBSOLETED_BY chain, when one exists.
+  activeSuccessorId?: string;
+}
+
+export interface ReferenceAuditOptions {
+  // Include references made by deprecated/superseded/rejected ADRs (default false).
+  includeInactiveSources?: boolean;
+  // Cap on reported mixed cycles (default 200).
+  maxCycles?: number;
+}
+
+export interface ReferenceAuditReport {
+  mixedCycles: MixedCycle[];
+  // True when maxCycles or the traversal budget cut enumeration short.
+  mixedCyclesTruncated: boolean;
+  inactiveReferences: InactiveReference[];
+  summary: string;
+}
+
 export interface AdrSections {
   context: string;
   decisionDrivers?: string;

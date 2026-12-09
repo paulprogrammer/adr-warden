@@ -170,7 +170,7 @@ Wire ADR Warden into your editor or agent workspace (`.mcp.json` or `claude_desk
 
 ### Server Modes:
 - **`--mode construct`**: Tailored for developers building code or reviewing PRs. Exposes `align_changeset`, `fetch_adr_index`, `search_adrs`, `get_adr`, and `list_adrs`.
-- **`--mode author`**: Tailored for architects authoring ADRs. Exposes `check_adr_overlap`, `index_adrs`, `adr_graph_validate`, `adr_graph_lineage`, `adr_graph_impact`, and `list_adr_vocabulary`.
+- **`--mode author`**: Tailored for architects authoring ADRs. Exposes `check_adr_overlap`, `index_adrs`, `adr_graph_validate`, `adr_graph_audit`, `adr_graph_lineage`, `adr_graph_impact`, and `list_adr_vocabulary`.
 - **`--mode all`** (default): Exposes all authoring and construction tools.
 
 ---
@@ -191,6 +191,7 @@ Wire ADR Warden into your editor or agent workspace (`.mcp.json` or `claude_desk
 - **`adr_graph_impact`**: Calculates downstream blast radius and affected decisions.
 - **`adr_graph_dependencies`**: Resolves upstream prerequisites in topological order.
 - **`adr_graph_validate`**: Validates graph integrity (cycles, split-brain status, dangling references).
+- **`adr_graph_audit`**: Report-only audit of mixed-relation cycles (`EXTENDS`/`DEPENDS_ON`/`AMENDS`) and references from active ADRs to legacy, deprecated, or superseded records. Never fails validation.
 - **`adr_graph_mermaid`**: Generates a Mermaid architecture topology diagram.
 
 ### Shared Retrieval Tools

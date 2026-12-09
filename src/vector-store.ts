@@ -88,6 +88,15 @@ export class VectorStore {
     this.chunksByDocId.set(doc.id, chunks);
   }
 
+  // Replace a document's parsed metadata while keeping its chunks and embeddings.
+  // Only valid when content is unchanged (same contentHash); returns false if the
+  // document is not indexed.
+  public refreshDocument(doc: AdrDocument): boolean {
+    if (!this.documents.has(doc.id)) return false;
+    this.documents.set(doc.id, doc);
+    return true;
+  }
+
   public removeDocument(id: string): boolean {
     const existed = this.documents.delete(id);
     if (existed) {

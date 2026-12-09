@@ -194,3 +194,37 @@ describe('VectorStore and Similarity Calculations', () => {
     expect(hybridResults[0].sparseScore).toBeGreaterThan(0);
   });
 });
+
+describe('VectorStore.refreshDocument', () => {
+  const doc = (inlineReferences: string[]): AdrDocument =>
+    ({
+      id: '0001',
+      filePath: '/docs/adr/0001.md',
+      relativePath: '0001.md',
+      contentHash: 'same',
+      mtime: 1,
+      metadata: { id: '0001', title: 'One', status: 'accepted' },
+      sections: { context: '', decision: '' },
+      rawContent: '',
+      summaryText: 'one',
+      inlineReferences,
+    }) as AdrDocument;
+  const chunk: VectorChunk = { chunkId: '0001#summary', docId: '0001', sectionType: 'summary', text: 'one', embedding: [1, 0] };
+
+  it('replaces parsed metadata and keeps existing chunks and embeddings', () => {
+    const store = new VectorStore();
+    store.addDocument(doc(['12']), [chunk]);
+
+    expect(store.refreshDocument(doc(['legacy:12']))).toBe(true);
+    expect(store.getDocument('0001')?.inlineReferences).toEqual(['legacy:12']);
+    expect(store.getChunksForDoc('0001')).toEqual([chunk]);
+    expect(store.getChunkCount()).toBe(1);
+  });
+
+  it('refuses to insert a document that is not already indexed', () => {
+    const store = new VectorStore();
+    expect(store.refreshDocument(doc([]))).toBe(false);
+    expect(store.getDocumentCount()).toBe(0);
+  });
+});
+

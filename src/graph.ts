@@ -5,12 +5,33 @@ import type {
   AdrStatus,
   GraphValidationReport,
   ImpactReport,
+  InactiveReference,
   LineageReport,
   LineageStep,
+  MixedCycle,
+  ReferenceAuditOptions,
+  ReferenceAuditReport,
   RelationType,
   ValidationCode,
   ValidationIssue,
 } from './types.js';
+import { LEGACY_CITATION_PREFIX } from './parser.js';
+
+// "Builds on" relations. Single-type cycles among these fail validate(); cycles that
+// mix types are legal but surfaced by auditReferences().
+const MIXED_CYCLE_RELATIONS: ReadonlySet<RelationType> = new Set(['EXTENDS', 'DEPENDS_ON', 'AMENDS']);
+// Relations whose target being deprecated/superseded is worth reporting. OBSOLETES is
+// excluded: pointing at the record you replaced is the whole point of that edge.
+const INACTIVE_REFERENCE_RELATIONS: ReadonlySet<RelationType> = new Set([
+  'EXTENDS',
+  'DEPENDS_ON',
+  'AMENDS',
+  'REFERENCES',
+]);
+const INACTIVE_STATUSES: ReadonlySet<string> = new Set(['deprecated', 'superseded', 'rejected']);
+// Edge expansions allowed during cycle enumeration before giving up (sparse ADR graphs
+// use a tiny fraction of this; it exists to bound pathological inputs).
+const CYCLE_SEARCH_BUDGET = 1_000_000;
 
 const INVERSE_RELATIONS: Record<RelationType, RelationType> = {
   OBSOLETES: 'OBSOLETED_BY',
@@ -31,6 +52,8 @@ export class AdrKnowledgeGraph {
   private incoming: Map<string, AdrEdge[]> = new Map();
   // Map of alternate normalized identifiers to canonical ID
   private aliasMap: Map<string, string> = new Map();
+  // Inline citations into the legacy catalog, which has no graph nodes.
+  private legacyCitations: Array<{ sourceId: string; legacyId: string }> = [];
 
   constructor() {}
 
@@ -121,6 +144,7 @@ export class AdrKnowledgeGraph {
     this.outgoing.clear();
     this.incoming.clear();
     this.aliasMap.clear();
+    this.legacyCitations = [];
 
     // Legacy catalogs live in dedicated directories; match whole path segments so
     // a target ADR such as "0007-legacy-api-retirement.md" is not dropped.
@@ -194,6 +218,10 @@ export class AdrKnowledgeGraph {
       if (!doc.inlineReferences) continue;
       const sourceId = doc.id;
       for (const refId of doc.inlineReferences) {
+        if (refId.startsWith(LEGACY_CITATION_PREFIX)) {
+          this.legacyCitations.push({ sourceId, legacyId: refId });
+          continue;
+        }
         const resolvedTarget = this.resolveId(refId);
         if (resolvedTarget && resolvedTarget !== sourceId) {
           const existing = this.getOutgoingEdges(sourceId).find((e) => e.target === resolvedTarget);
@@ -544,6 +572,140 @@ export class AdrKnowledgeGraph {
     };
   }
 
+  // Reference Audit: mixed-relation cycles and references to inactive records.
+  // Report-only; findings here never make validate() fail.
+  public auditReferences(options: ReferenceAuditOptions = {}): ReferenceAuditReport {
+    const { cycles, truncated } = this.findMixedCycles(options.maxCycles ?? 200);
+    const inactiveReferences = this.findInactiveReferences(options.includeInactiveSources ?? false);
+
+    const counts = { legacy: 0, deprecated: 0, superseded: 0 };
+    for (const ref of inactiveReferences) counts[ref.targetKind]++;
+
+    const summary =
+      `${cycles.length}${truncated ? '+' : ''} mixed-relation cycle(s); ` +
+      `${inactiveReferences.length} reference(s) to inactive ADRs ` +
+      `(${counts.legacy} legacy, ${counts.deprecated} deprecated, ${counts.superseded} superseded).`;
+
+    return { mixedCycles: cycles, mixedCyclesTruncated: truncated, inactiveReferences, summary };
+  }
+
+  // Enumerates elementary cycles over MIXED_CYCLE_RELATIONS that use at least two
+  // distinct relation types. Each cycle is reported once, rooted at its lowest ID
+  // (the DFS from root i only visits nodes ordered after i).
+  private findMixedCycles(maxCycles: number): { cycles: MixedCycle[]; truncated: boolean } {
+    const ids = Array.from(this.nodes.keys()).sort(compareIds);
+    const order = new Map(ids.map((id, i) => [id, i]));
+    const cycles: MixedCycle[] = [];
+    let budget = CYCLE_SEARCH_BUDGET;
+    let truncated = false;
+
+    for (let rootIdx = 0; rootIdx < ids.length && !truncated; rootIdx++) {
+      const root = ids[rootIdx];
+      const pathNodes: string[] = [root];
+      const pathRels: RelationType[] = [];
+      const onPath = new Set<string>([root]);
+
+      const dfs = (nodeId: string): void => {
+        for (const edge of this.outgoing.get(nodeId) || []) {
+          if (truncated) return;
+          if (!MIXED_CYCLE_RELATIONS.has(edge.type)) continue;
+          const targetIdx = order.get(edge.target);
+          if (targetIdx === undefined || targetIdx < rootIdx) continue;
+          if (--budget <= 0) {
+            truncated = true;
+            return;
+          }
+
+          if (edge.target === root) {
+            const relations = [...pathRels, edge.type];
+            // Self-loops and single-type cycles are validate()'s business.
+            if (pathNodes.length >= 2 && new Set(relations).size >= 2) {
+              if (cycles.length >= maxCycles) {
+                truncated = true;
+                return;
+              }
+              cycles.push({ nodeIds: [...pathNodes], relations, path: formatCyclePath(pathNodes, relations) });
+            }
+          } else if (!onPath.has(edge.target)) {
+            pathNodes.push(edge.target);
+            pathRels.push(edge.type);
+            onPath.add(edge.target);
+            dfs(edge.target);
+            onPath.delete(edge.target);
+            pathRels.pop();
+            pathNodes.pop();
+          }
+        }
+      };
+
+      dfs(root);
+    }
+
+    return { cycles, truncated };
+  }
+
+  private findInactiveReferences(includeInactiveSources: boolean): InactiveReference[] {
+    const results: InactiveReference[] = [];
+    const isReportableSource = (node: AdrNode | undefined): node is AdrNode =>
+      !!node && (includeInactiveSources || !INACTIVE_STATUSES.has(String(node.status).toLowerCase()));
+
+    for (const [sourceId, edges] of this.outgoing.entries()) {
+      const source = this.nodes.get(sourceId);
+      if (!isReportableSource(source)) continue;
+
+      for (const edge of edges) {
+        if (!INACTIVE_REFERENCE_RELATIONS.has(edge.type)) continue;
+        const target = this.nodes.get(edge.target);
+        if (!target) continue; // dangling: validate() reports it
+        const status = String(target.status).toLowerCase();
+        if (status !== 'deprecated' && status !== 'superseded') continue;
+
+        results.push({
+          sourceId,
+          sourceStatus: source.status,
+          targetId: target.id,
+          targetTitle: target.title,
+          targetKind: status,
+          relation: edge.type,
+          explicit: edge.explicit,
+          activeSuccessorId: status === 'superseded' ? this.findActiveSuccessor(target.id) : undefined,
+        });
+      }
+    }
+
+    for (const { sourceId, legacyId } of this.legacyCitations) {
+      const source = this.nodes.get(sourceId);
+      if (!isReportableSource(source)) continue;
+      results.push({
+        sourceId,
+        sourceStatus: source.status,
+        targetId: legacyId,
+        targetKind: 'legacy',
+        relation: 'REFERENCES',
+        explicit: false,
+      });
+    }
+
+    return results.sort(
+      (a, b) => compareIds(a.sourceId, b.sourceId) || compareIds(a.targetId, b.targetId) || a.relation.localeCompare(b.relation)
+    );
+  }
+
+  // Follows OBSOLETED_BY only. Amendments do not replace a record.
+  private findActiveSuccessor(id: string): string | undefined {
+    const seen = new Set<string>([id]);
+    let current = id;
+    for (;;) {
+      const next = (this.incoming.get(current) || []).find(
+        (e) => e.type === 'OBSOLETED_BY' && this.nodes.has(e.target) && !seen.has(e.target)
+      );
+      if (!next) break;
+      seen.add(next.target);
+      current = next.target;
+    }
+    return current === id ? undefined : current;
+  }
+
   // Mermaid Diagram Export
   public toMermaid(options: { focusId?: string; radius?: number } = {}): string {
     const lines: string[] = ['flowchart TD'];
@@ -728,6 +890,14 @@ export class AdrKnowledgeGraph {
 
     return undefined;
   }
+}
+
+function compareIds(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
+function formatCyclePath(nodeIds: string[], relations: RelationType[]): string {
+  return nodeIds.map((id, i) => `${id} -[${relations[i]}]-> `).join('') + nodeIds[0];
 }
 
 function isLegacyPath(filePath: string): boolean {

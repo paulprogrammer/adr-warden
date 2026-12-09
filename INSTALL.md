@@ -297,6 +297,7 @@ For VS Code extensions implementing the Model Context Protocol, configure the se
         "adr_graph_impact",
         "adr_graph_dependencies",
         "adr_graph_validate",
+        "adr_graph_audit",
         "adr_graph_mermaid"
       ]
     }
@@ -352,7 +353,7 @@ Use the official MCP inspector to verify protocol handshake and tool registratio
 npx @modelcontextprotocol/inspector warden mcp
 ```
 
-Confirm that all 10 tools are enumerated:
+Confirm that the following tools are enumerated:
 - `check_adr_overlap`
 - `search_adrs`
 - `get_adr`
@@ -362,6 +363,7 @@ Confirm that all 10 tools are enumerated:
 - `adr_graph_impact`
 - `adr_graph_dependencies`
 - `adr_graph_validate`
+- `adr_graph_audit`
 - `adr_graph_mermaid`
 
 ### Step 3: Run Agent Overlap Sniff Test

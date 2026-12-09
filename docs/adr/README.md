@@ -52,6 +52,12 @@ Verify graph integrity across all 30 records to ensure zero dangling references,
 warden graph validate
 ```
 
+For review-level findings that do not block validation (cycles mixing `EXTENDS`, `DEPENDS_ON`, and `AMENDS`, plus references to legacy, deprecated, or superseded records), run the audit. Add `--all` to include references made by inactive records:
+
+```bash
+warden graph audit
+```
+
 ### 5. Supersession Lineage Tracing
 
 Trace the evolution of superseded architectural standards from their inception to the active modern replacement:

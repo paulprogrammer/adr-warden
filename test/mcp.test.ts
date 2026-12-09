@@ -57,6 +57,7 @@ describe('MCP Server Integration via InMemoryTransport', () => {
     expect(names).toContain('adr_graph_impact');
     expect(names).toContain('adr_graph_dependencies');
     expect(names).toContain('adr_graph_validate');
+    expect(names).toContain('adr_graph_audit');
     expect(names).toContain('adr_graph_mermaid');
     expect(names).toContain('list_adr_vocabulary');
   });
@@ -138,6 +139,19 @@ describe('MCP Server Integration via InMemoryTransport', () => {
     const text = (result.content as Array<{ type: string; text: string }>)[0].text;
     expect(text).toContain('ADR Knowledge Graph Validation Report');
     expect(text).toContain('Nodes Evaluated');
+  });
+
+  it('calls adr_graph_audit tool', async () => {
+    const result = await client.callTool({
+      name: 'adr_graph_audit',
+      arguments: { include_inactive_sources: true },
+    });
+
+    expect(result.isError).toBeFalsy();
+    const text = (result.content as Array<{ type: string; text: string }>)[0].text;
+    expect(text).toContain('ADR Reference Audit');
+    expect(text).toContain('Mixed-Relation Cycles');
+    expect(text).toContain('References to Inactive ADRs');
   });
 
   it('calls adr_graph_impact tool', async () => {
