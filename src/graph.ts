@@ -452,9 +452,10 @@ export class AdrKnowledgeGraph {
       }
     }
 
-    // 2. Cycle Detection in OBSOLETES and DEPENDS_ON
+    // 2. Cycle Detection in OBSOLETES, DEPENDS_ON, and EXTENDS
     this.detectCycles('OBSOLETES', errors);
     this.detectCycles('DEPENDS_ON', errors);
+    this.detectCycles('EXTENDS', errors);
 
     // 3. Status Contradictions
     for (const [id, node] of this.nodes.entries()) {
@@ -625,36 +626,51 @@ export class AdrKnowledgeGraph {
       visited.add(nodeId);
       recStack.add(nodeId);
 
+      let foundCycle = false;
       const edges = this.outgoing.get(nodeId) || [];
       for (const edge of edges) {
         if (edge.type !== relationType) continue;
 
         if (!visited.has(edge.target)) {
           parentMap.set(edge.target, nodeId);
-          if (dfs(edge.target)) return true;
+          if (dfs(edge.target)) {
+            foundCycle = true;
+            break;
+          }
         } else if (recStack.has(edge.target)) {
           // Cycle found! Reconstruct cycle path
-          const cycle: string[] = [edge.target, nodeId];
-          let p = parentMap.get(nodeId);
-          while (p && p !== edge.target) {
-            cycle.push(p);
-            p = parentMap.get(p);
-          }
-          cycle.reverse();
+          if (edge.target === nodeId) {
+            errors.push({
+              severity: 'error',
+              code: 'CYCLE_DETECTED',
+              message: `Illegal cyclic ${relationType} dependency detected: ${nodeId} -> ${nodeId}.`,
+              nodeIds: [nodeId],
+              remediation: `Break cyclical ${relationType} chain on record [${nodeId}].`,
+            });
+          } else {
+            const cyclePath: string[] = [nodeId];
+            let curr = nodeId;
+            while (curr !== edge.target && parentMap.has(curr)) {
+              curr = parentMap.get(curr)!;
+              cyclePath.push(curr);
+            }
+            cyclePath.reverse();
 
-          errors.push({
-            severity: 'error',
-            code: 'CYCLE_DETECTED',
-            message: `Illegal cyclic ${relationType} dependency detected: ${cycle.join(' -> ')} -> ${edge.target}.`,
-            nodeIds: cycle,
-            remediation: `Break cyclical ${relationType} chain between records [${cycle.join(', ')}].`,
-          });
-          return true;
+            errors.push({
+              severity: 'error',
+              code: 'CYCLE_DETECTED',
+              message: `Illegal cyclic ${relationType} dependency detected: ${cyclePath.join(' -> ')} -> ${edge.target}.`,
+              nodeIds: cyclePath,
+              remediation: `Break cyclical ${relationType} chain between records [${cyclePath.join(', ')}].`,
+            });
+          }
+          foundCycle = true;
+          break;
         }
       }
 
       recStack.delete(nodeId);
-      return false;
+      return foundCycle;
     };
 
     for (const nodeId of this.nodes.keys()) {

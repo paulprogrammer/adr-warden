@@ -69,7 +69,7 @@ Before committing changes to `docs/adr/` or opening a pull request:
 2. Evaluate the validation output:
    - **Fatal Errors (`valid: false`)**:
      - `DANGLING_REFERENCE`: Reference to non-existent ADR ID. Correct the ID or author the missing record.
-     - `CYCLE_DETECTED`: Circular dependency in `DEPENDS_ON` or `OBSOLETES`. Refactor the dependency direction to break the cycle.
+     - `CYCLE_DETECTED`: Circular dependency in `DEPENDS_ON`, `OBSOLETES`, or `EXTENDS`. Refactor the dependency direction to break the cycle.
      - `STATUS_CONTRADICTION`: Split-brain status (e.g. accepted ADR marked obsolete by another accepted ADR). Update statuses to restore consistency.
    - **Warnings**:
      - `ORPHAN_RECORD`: Disconnected record. Determine whether it should extend a core standard or cite related decisions.

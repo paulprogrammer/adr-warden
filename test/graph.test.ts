@@ -128,7 +128,158 @@ describe('AdrKnowledgeGraph Core and Decision Lineage Traversals', () => {
 
     const report = graph.validate();
     expect(report.valid).toBe(false);
-    expect(report.errors.some((e) => e.code === 'CYCLE_DETECTED')).toBe(true);
+    const cycleErr = report.errors.find((e) => e.code === 'CYCLE_DETECTED');
+    expect(cycleErr).toBeDefined();
+    expect(cycleErr?.message).toBe(
+      'Illegal cyclic DEPENDS_ON dependency detected: 0001 -> 0002 -> 0003 -> 0001.'
+    );
+    expect(cycleErr?.nodeIds).toEqual(['0001', '0002', '0003']);
+  });
+
+  it('detects direct circular dependency in EXTENDS clauses', () => {
+    graph.addNode({ id: '0001', title: 'Base Service', status: 'accepted', filePath: '/a.md', catalog: 'target' });
+    graph.addNode({ id: '0002', title: 'Specialized Service', status: 'accepted', filePath: '/b.md', catalog: 'target' });
+
+    // Circular EXTENDS: 0001 -> 0002 -> 0001
+    graph.addEdge('0001', '0002', 'EXTENDS');
+    graph.addEdge('0002', '0001', 'EXTENDS');
+
+    const report = graph.validate();
+    expect(report.valid).toBe(false);
+    const cycleErr = report.errors.find(
+      (e) => e.code === 'CYCLE_DETECTED' && e.message.includes('EXTENDS')
+    );
+    expect(cycleErr).toBeDefined();
+    expect(cycleErr?.message).toBe(
+      'Illegal cyclic EXTENDS dependency detected: 0001 -> 0002 -> 0001.'
+    );
+    expect(cycleErr?.nodeIds).toEqual(['0001', '0002']);
+    expect(cycleErr?.remediation).toContain('Break cyclical EXTENDS chain between records [0001, 0002].');
+  });
+
+  it('detects multi-hop circular dependency in EXTENDS clauses', () => {
+    graph.addNode({ id: '0001', title: 'Base Contract', status: 'accepted', filePath: '/a.md', catalog: 'target' });
+    graph.addNode({ id: '0002', title: 'Service Extension', status: 'accepted', filePath: '/b.md', catalog: 'target' });
+    graph.addNode({ id: '0003', title: 'Specialized Extension', status: 'accepted', filePath: '/c.md', catalog: 'target' });
+
+    // Circular EXTENDS: 0001 -> 0002 -> 0003 -> 0001
+    graph.addEdge('0001', '0002', 'EXTENDS');
+    graph.addEdge('0002', '0003', 'EXTENDS');
+    graph.addEdge('0003', '0001', 'EXTENDS');
+
+    const report = graph.validate();
+    expect(report.valid).toBe(false);
+    const cycleErr = report.errors.find(
+      (e) => e.code === 'CYCLE_DETECTED' && e.message.includes('EXTENDS')
+    );
+    expect(cycleErr).toBeDefined();
+    expect(cycleErr?.message).toBe(
+      'Illegal cyclic EXTENDS dependency detected: 0001 -> 0002 -> 0003 -> 0001.'
+    );
+    expect(cycleErr?.nodeIds).toEqual(['0001', '0002', '0003']);
+  });
+
+  it('detects self-referential cycle in EXTENDS clauses', () => {
+    graph.addNode({ id: '0001', title: 'Self Extending Service', status: 'accepted', filePath: '/a.md', catalog: 'target' });
+
+    // Self EXTENDS: 0001 -> 0001
+    graph.addEdge('0001', '0001', 'EXTENDS');
+
+    const report = graph.validate();
+    expect(report.valid).toBe(false);
+    const cycleErr = report.errors.find(
+      (e) => e.code === 'CYCLE_DETECTED' && e.message.includes('EXTENDS')
+    );
+    expect(cycleErr).toBeDefined();
+    expect(cycleErr?.message).toBe(
+      'Illegal cyclic EXTENDS dependency detected: 0001 -> 0001.'
+    );
+    expect(cycleErr?.nodeIds).toEqual(['0001']);
+    expect(cycleErr?.remediation).toContain('Break cyclical EXTENDS chain on record [0001].');
+  });
+
+  it('detects EXTENDS cycle when building from ADR documents', () => {
+    const docs = [
+      {
+        id: '0001',
+        filePath: '/docs/adr/0001.md',
+        relativePath: '0001.md',
+        contentHash: 'hash1',
+        mtime: 1000,
+        metadata: {
+          id: '0001',
+          title: 'Core Architecture',
+          status: 'accepted',
+          extends: ['0002'],
+        },
+        sections: { context: '', decision: '' },
+        rawContent: '',
+        summaryText: '',
+      },
+      {
+        id: '0002',
+        filePath: '/docs/adr/0002.md',
+        relativePath: '0002.md',
+        contentHash: 'hash2',
+        mtime: 1001,
+        metadata: {
+          id: '0002',
+          title: 'Edge Extension',
+          status: 'accepted',
+          extends: ['0001'],
+        },
+        sections: { context: '', decision: '' },
+        rawContent: '',
+        summaryText: '',
+      },
+    ];
+
+    graph.buildFromDocuments(docs as any);
+    const report = graph.validate();
+    expect(report.valid).toBe(false);
+    expect(
+      report.errors.some(
+        (e) => e.code === 'CYCLE_DETECTED' && e.message.includes('EXTENDS')
+      )
+    ).toBe(true);
+  });
+
+  it('allows valid acyclic hierarchical EXTENDS relationships', () => {
+    graph.addNode({ id: '0001', title: 'Base', status: 'accepted', filePath: '/a.md', catalog: 'target' });
+    graph.addNode({ id: '0002', title: 'Layer 1', status: 'accepted', filePath: '/b.md', catalog: 'target' });
+    graph.addNode({ id: '0003', title: 'Layer 2', status: 'accepted', filePath: '/c.md', catalog: 'target' });
+
+    // 0003 extends 0002, 0002 extends 0001
+    graph.addEdge('0003', '0002', 'EXTENDS');
+    graph.addEdge('0002', '0001', 'EXTENDS');
+
+    const report = graph.validate();
+    expect(report.errors.some((e) => e.code === 'CYCLE_DETECTED')).toBe(false);
+  });
+
+  it('does not report phantom cycles from DFS state left over by an earlier tree', () => {
+    // Insertion order matters: Map iteration makes 0001 the first DFS root,
+    // so the real cycle is found and the walk unwinds before 0003 is visited.
+    graph.addNode({ id: '0001', title: 'Cycle Head', status: 'accepted', filePath: '/a.md', catalog: 'target' });
+    graph.addNode({ id: '0002', title: 'Cycle Tail', status: 'accepted', filePath: '/b.md', catalog: 'target' });
+    graph.addNode({ id: '0003', title: 'Late Dependent', status: 'accepted', filePath: '/c.md', catalog: 'target' });
+
+    // Real cycle: 0001 -> 0002 -> 0001
+    graph.addEdge('0001', '0002', 'DEPENDS_ON');
+    graph.addEdge('0002', '0001', 'DEPENDS_ON');
+    // Acyclic edge into the cycle from a later root. If 0001 is still in the
+    // recursion stack from the first tree, this gets misreported as 0003 -> 0001.
+    graph.addEdge('0003', '0001', 'DEPENDS_ON');
+
+    const report = graph.validate();
+    const cycleErrs = report.errors.filter(
+      (e) => e.code === 'CYCLE_DETECTED' && e.message.includes('DEPENDS_ON')
+    );
+    expect(cycleErrs).toHaveLength(1);
+    expect(cycleErrs[0].message).toBe(
+      'Illegal cyclic DEPENDS_ON dependency detected: 0001 -> 0002 -> 0001.'
+    );
+    expect(cycleErrs[0].nodeIds).toEqual(['0001', '0002']);
   });
 
   it('detects split-brain status contradictions', () => {
